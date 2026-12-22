@@ -20,3 +20,6 @@ wxapp/project.private.config.json
 wxapp/preview-qr.png
 cover-itch.png
 头像/
+
+# 后端本地数据库
+server/data/

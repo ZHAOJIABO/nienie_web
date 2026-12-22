@@ -1,0 +1,59 @@
+name: crispy-squishy
+services:
+  app:
+    build:
+      context: .
+      target: app
+    user: '1000:1000'
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp:mode=1777]
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8787'
+      SQUISHY_DB: /data/app.db
+      TRUST_PROXY: '1'
+    volumes:
+      - sqlite:/data
+    networks: [backend]
+    deploy:
+      replicas: 1
+    stop_grace_period: 30s
+
+  caddy:
+    build:
+      context: .
+      target: proxy
+    user: '10001:10001'
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: '0'
+    tmpfs: [/tmp:mode=1777]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to a public DNS hostname}
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge, backend]
+
+networks:
+  edge: {}
+  backend:
+    internal: true
+volumes:
+  sqlite: {}
+  caddy_data: {}
+  caddy_config: {}

@@ -9,7 +9,8 @@ const sm01 = x => {
 export const TRAY_PRESETS = {
   ceramic: {
     id: 'ceramic',
-    label: '陶瓷盘',
+    label: 'Ceramic',
+    labelKey: 'tray.ceramic',
     restitution: 0.44,
     friction: 0.78,
     roughness: 0.24,
@@ -20,7 +21,8 @@ export const TRAY_PRESETS = {
   },
   wood: {
     id: 'wood',
-    label: '胡桃木',
+    label: 'Walnut',
+    labelKey: 'tray.wood',
     restitution: 0.34,
     friction: 0.72,
     roughness: 0.58,
@@ -31,7 +33,8 @@ export const TRAY_PRESETS = {
   },
   silicone: {
     id: 'silicone',
-    label: '硅胶垫',
+    label: 'Silicone',
+    labelKey: 'tray.silicone',
     restitution: 0.16,
     friction: 0.52,
     roughness: 0.74,

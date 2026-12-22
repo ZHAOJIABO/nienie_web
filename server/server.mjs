@@ -1,0 +1,478 @@
+// 脆皮捏捏后端：同源 API + 白名单静态站点，零第三方依赖（Node 内置 http / crypto / node:sqlite）。
+import { createServer } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream, realpathSync, statSync } from 'node:fs';
+import { dirname, extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { changeRule, isAdmin, overview, rulesFor, userDetail, userList } from './admin.mjs';
+import { Store } from './db.mjs';
+import { createCatalog } from './catalog.mjs';
+import {
+  hashPassword,
+  verifyPassword,
+  isValidUsername,
+  isValidPassword,
+  isValidToyId,
+  isValidUuid,
+} from './auth.mjs';
+
+export const COOKIE_NAME = 'sq_session';
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_BODY = 16 * 1024;
+
+// ── 静态站点白名单 ──────────────────────────────────────
+// 只允许站点运行需要的文件；后端文件、文档、wxapp、隐藏文件一律不可经 HTTP 访问。
+const STATIC_FILES = new Set(['index.html', 'sounds.js', 'admin/index.html', 'admin/admin.js', 'admin/admin.css']);
+const STATIC_DIRS = ['css/', 'js/', 'sounds/', 'docs/'];
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.mp3': 'audio/mpeg',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function resolveStatic(realRoot, pathname) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  if (decoded.includes('\0') || decoded.includes('\\')) return null;
+  if (decoded === '/') decoded = '/index.html';
+  if (decoded === '/admin/' || decoded === '/admin') decoded = '/admin/index.html';
+  const rel = decoded.replace(/^\/+/, '');
+  if (!rel) return null;
+  const segs = rel.split('/');
+  for (const seg of segs) {
+    if (!seg || seg === '.' || seg === '..' || seg.startsWith('.')) return null;
+  }
+  const allowed =
+    STATIC_FILES.has(rel) || STATIC_DIRS.some(d => rel.startsWith(d) && rel.length > d.length);
+  if (!allowed) return null;
+  const abs = resolve(realRoot, rel);
+  if (!abs.startsWith(realRoot + sep)) return null;
+  let real;
+  try {
+    real = realpathSync(abs);
+  } catch {
+    return null;
+  }
+  if (!real.startsWith(realRoot + sep)) return null;
+  let stat;
+  try {
+    stat = statSync(real);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile()) return null;
+  if (!MIME[extname(real).toLowerCase()]) return null;
+  return { real, rel, stat };
+}
+
+// ── 小工具 ──────────────────────────────────────────────
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(body);
+}
+
+function sendError(res, status, code) {
+  sendJson(res, status, { error: code });
+}
+
+function parseCookies(header) {
+  const out = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    const k = part.slice(0, i).trim();
+    const v = part.slice(i + 1).trim();
+    if (k && !(k in out)) {
+      try {
+        out[k] = decodeURIComponent(v);
+      } catch {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
+function sha256hex(s) {
+  return createHash('sha256').update(s).digest('hex');
+}
+
+function readJsonBody(req, limit = MAX_BODY) {
+  return new Promise(resolvePromise => {
+    const cl = req.headers['content-length'];
+    if (cl && Number(cl) > limit) {
+      req.resume();
+      resolvePromise({ ok: false, status: 413, code: 'payload_too_large' });
+      return;
+    }
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const finish = r => {
+      if (done) return;
+      done = true;
+      resolvePromise(r);
+    };
+    req.on('data', c => {
+      if (done) return;
+      size += c.length;
+      if (size > limit) {
+        finish({ ok: false, status: 413, code: 'payload_too_large' });
+        req.resume();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (done) return;
+      let value;
+      try {
+        value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        finish({ ok: false, status: 400, code: 'invalid_json' });
+        return;
+      }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        finish({ ok: false, status: 400, code: 'invalid_json' });
+        return;
+      }
+      finish({ ok: true, value });
+    });
+    req.on('error', () => finish({ ok: false, status: 400, code: 'invalid_request' }));
+  });
+}
+
+// 只接受同源发起的 POST：浏览器带 Origin / Sec-Fetch-Site，用来挡跨站请求伪造
+function isCrossOrigin(req) {
+  const origin = req.headers.origin;
+  if (origin) {
+    if (origin === 'null') return true;
+    try {
+      if (new URL(origin).host !== req.headers.host) return true;
+    } catch {
+      return true;
+    }
+  }
+  const sfs = req.headers['sec-fetch-site'];
+  if (sfs && sfs !== 'same-origin' && sfs !== 'none') return true;
+  return false;
+}
+
+export function createApp({ root, dbPath, now = () => Date.now() }) {
+  const resolvedRoot = resolve(root);
+  let realRoot = resolvedRoot;
+  try {
+    realRoot = realpathSync(resolvedRoot);
+  } catch {}
+  const store = new Store(dbPath);
+  const baseToys = createCatalog(resolvedRoot);
+
+  // 生效顺序：该用户的单独规则 > 全局规则 > 默认开放
+  function effectiveAllowed(username, toyId) {
+    if (username) {
+      const r = store.getRule('user', username.toLowerCase(), toyId);
+      if (r !== undefined) return r;
+    }
+    const g = store.getRule('global', '', toyId);
+    if (g !== undefined) return g;
+    return true;
+  }
+
+  function allowedList(username) {
+    return baseToys().filter(rulesFor(store, username).allows);
+  }
+
+  // Fixed windows, bounded memory. Trust forwarding headers only behind a private proxy.
+  const limits = new Map();
+  let inFlight = 0;
+  function limited(req, category, max) {
+    const proxyIP = process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']?.split(',').at(-1).trim();
+    const key = `${category}:${proxyIP || req.socket.remoteAddress}`;
+    const time = now();
+    let bucket = limits.get(key);
+    if (!bucket || time >= bucket.until) {
+      if (limits.size >= 20000) {
+        for (const [k, v] of limits) if (time >= v.until) limits.delete(k);
+        if (limits.size >= 20000) return true;
+      }
+      bucket = {until:time+60000, count:0};
+      limits.set(key,bucket);
+    }
+    return ++bucket.count > max;
+  }
+
+  function ownerKey(session) {
+    return session.kind === 'user' ? `user:${session.userId}` : `guest:${session.id}`;
+  }
+
+  function mePayload(session) {
+    const username = session && session.kind === 'user' ? session.username : null;
+    return {
+      username,
+      allowed: allowedList(username),
+      history: store.history(ownerKey(session)),
+    };
+  }
+
+  function currentSession(req) {
+    const token = parseCookies(req.headers.cookie)[COOKIE_NAME];
+    if (!token) return null;
+    return store.findSessionByTokenHash(sha256hex(token), now());
+  }
+
+  function issueSession(kind, userId, username, req, res) {
+    const token = randomBytes(32).toString('base64url');
+    const ttl = isAdmin(store, {kind,userId}) ? 8 * 3600000 : SESSION_TTL_MS;
+    const id = store.createSession(kind, userId, sha256hex(token), now(), ttl);
+    if (id % 100 === 0) {
+      store.db.prepare('DELETE FROM sessions WHERE id IN (SELECT id FROM sessions WHERE expires_at<=? LIMIT 200)').run(now());
+    }
+    const secure =
+      Boolean(req.socket && req.socket.encrypted) || (process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-proto'] === 'https');
+    res.setHeader(
+      'Set-Cookie',
+      `${COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(
+        ttl / 1000
+      )}${secure ? '; Secure' : ''}`
+    );
+    return { id, kind, userId, username: kind === 'user' ? username : null };
+  }
+
+  function ensureSession(req, res) {
+    const s = currentSession(req);
+    if (s) return s;
+    return issueSession('guest', null, null, req, res);
+  }
+
+  // 登录 / 注册成功后切换身份：若原来是游客，先把游客记录迁移到账号，再作废旧会话
+  function switchToUser(req, res, user) {
+    const old = currentSession(req);
+    if (old) {
+      if (old.kind === 'guest') store.migratePlays(`guest:${old.id}`, `user:${user.id}`);
+      store.deleteSession(old.id);
+    }
+    const s = issueSession('user', user.id, user.username, req, res);
+    return sendJson(res, 200, mePayload(s));
+  }
+
+  async function routePost(req, res, pathname, body) {
+    if (pathname === '/api/register') {
+      const { username, password } = body;
+      if (typeof username !== 'string' || typeof password !== 'string') {
+        return sendError(res, 400, 'invalid_request');
+      }
+      if (!isValidUsername(username)) return sendError(res, 400, 'invalid_username');
+      if (!isValidPassword(password)) return sendError(res, 400, 'invalid_password');
+      if (store.findUserByUsername(username)) return sendError(res, 409, 'username_taken');
+      const hash = await hashPassword(password);
+      let user;
+      try {
+        user = store.createUser(username, hash, now());
+      } catch (e) {
+        if (!store.findUserByUsername(username)) throw e;
+        // 唯一约束兜底（单进程下基本不会走到）
+        return sendError(res, 409, 'username_taken');
+      }
+      return switchToUser(req, res, user);
+    }
+
+    if (pathname === '/api/login') {
+      const { username, password } = body;
+      if (typeof username !== 'string' || typeof password !== 'string') {
+        return sendError(res, 400, 'invalid_request');
+      }
+      const user = store.findUserByUsername(username);
+      if (!isValidUsername(username) || !isValidPassword(password) || !user || !(await verifyPassword(password, user.passHash))) {
+        return sendError(res, 401, 'invalid_credentials');
+      }
+      return switchToUser(req, res, user);
+    }
+
+    if (pathname === '/api/logout') {
+      const old = currentSession(req);
+      if (old) store.deleteSession(old.id);
+      const s = issueSession('guest', null, null, req, res);
+      return sendJson(res, 200, mePayload(s));
+    }
+
+    if (pathname === '/api/access') {
+      const { toyId } = body;
+      if (!isValidToyId(toyId) || !baseToys().includes(toyId)) return sendError(res, 400, 'invalid_toy');
+      const s = currentSession(req);
+      if (!effectiveAllowed(s ? s.username : null, toyId)) {
+        return sendError(res, 403, 'forbidden');
+      }
+      return sendJson(res, 200, { allowed: true, toyId });
+    }
+
+    if (pathname === '/api/play') {
+      const { toyId, playId } = body;
+      if (!isValidToyId(toyId) || !baseToys().includes(toyId)) return sendError(res, 400, 'invalid_toy');
+      if (!isValidUuid(playId)) return sendError(res, 400, 'invalid_play_id');
+      const s = ensureSession(req, res);
+      if (!effectiveAllowed(s.username, toyId)) return sendError(res, 403, 'forbidden');
+      const result = store.recordPlay(ownerKey(s), playId.toLowerCase(), toyId, now());
+      if (result === 'conflict') return sendError(res, 409, 'play_id_conflict');
+      return sendJson(res, 200, { ...mePayload(s), recorded: result === 'recorded' });
+    }
+
+    return sendError(res, 404, 'not_found');
+  }
+
+  async function handleApi(req, res, pathname) {
+    if (pathname === '/api/health' && req.method === 'GET') {
+      try { store.db.prepare('SELECT 1 FROM users LIMIT 1').get(); }
+      catch { return sendError(res,503,'unavailable'); }
+      return sendJson(res, 200, {ok:true});
+    }
+    if (limited(req,'api',600)) return sendError(res,429,'rate_limit');
+    if (pathname.startsWith('/api/admin/')) {
+      if (isCrossOrigin(req)) return sendError(res,403,'cross_origin');
+      const session = currentSession(req);
+      if (!session?.userId) return sendError(res,401,'login_required');
+      if (!isAdmin(store,session)) return sendError(res,403,'forbidden');
+      const path = pathname.slice('/api/admin/'.length);
+      if (path === 'rule') {
+        if (req.method !== 'POST') return sendError(res,405,'method_not_allowed');
+        const parsed = await readJsonBody(req);
+        if (!parsed.ok) return sendError(res,parsed.status,parsed.code);
+        if (!isAdmin(store,currentSession(req))) return sendError(res,403,'forbidden');
+        const error = changeRule(store,baseToys(),session.username,parsed.value,now());
+        return error ? sendError(res,400,error) : sendJson(res,200,{ok:true});
+      }
+      if (req.method !== 'GET') return sendError(res,405,'method_not_allowed');
+      const params = new URL(req.url,'http://localhost').searchParams;
+      if (path === 'overview') return sendJson(res,200,overview(store,baseToys(),session.username,now()));
+      if (path === 'users') {
+        const q = params.get('q') || '';
+        const page = Number(params.get('page') || 1);
+        if (!/^[a-zA-Z0-9_]{0,32}$/.test(q) || !Number.isInteger(page) || page<1 || page>1000000) return sendError(res,400,'invalid_request');
+        return sendJson(res,200,userList(store,q,page));
+      }
+      if (path === 'user') {
+        const user = store.findUserByUsername(params.get('username') || '');
+        return user ? sendJson(res,200,userDetail(store,baseToys(),user)) : sendError(res,404,'unknown_user');
+      }
+      return sendError(res,404,'not_found');
+    }
+    if (pathname === '/api/me') {
+      if (req.method !== 'GET') return sendError(res, 405, 'method_not_allowed');
+      const s = ensureSession(req, res);
+      return sendJson(res, 200, mePayload(s));
+    }
+    const postPaths = ['/api/register', '/api/login', '/api/logout', '/api/play', '/api/access'];
+    if (postPaths.includes(pathname)) {
+      if (req.method !== 'POST') return sendError(res, 405, 'method_not_allowed');
+      if (isCrossOrigin(req)) return sendError(res, 403, 'cross_origin');
+      const parsed = await readJsonBody(req);
+      if (!parsed.ok) return sendError(res, parsed.status, parsed.code);
+      if (pathname === '/api/login' || pathname === '/api/register') {
+        if (limited(req,'auth',30) || inFlight >= 16) return sendError(res,429,'rate_limit');
+        inFlight++;
+        try { return await routePost(req,res,pathname,parsed.value); }
+        finally { inFlight--; }
+      }
+      return routePost(req, res, pathname, parsed.value);
+    }
+    return sendError(res, 404, 'not_found');
+  }
+
+  function serveStatic(req, res, pathname) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return sendError(res, 405, 'method_not_allowed');
+    }
+    const found = resolveStatic(realRoot, pathname);
+    if (!found) return sendError(res, 404, 'not_found');
+    const { real, rel, stat } = found;
+    const type = MIME[extname(real).toLowerCase()];
+    res.writeHead(200, {
+      'Content-Type': type,
+      'Content-Length': stat.size,
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Cache-Control': rel === 'index.html' || rel.startsWith('admin/') ? 'no-cache' : 'public, max-age=300',
+    });
+    if (req.method === 'HEAD') return res.end();
+    const stream = createReadStream(real);
+    stream.on('error', () => res.destroy());
+    stream.pipe(res);
+  }
+
+  const server = createServer((req, res) => {
+    let pathname;
+    try {
+      pathname = new URL(req.url, 'http://localhost').pathname;
+    } catch {
+      return sendError(res, 400, 'invalid_request');
+    }
+    const isApi = pathname === '/api' || pathname.startsWith('/api/');
+    const run = isApi ? handleApi(req, res, pathname) : Promise.resolve(serveStatic(req, res, pathname));
+    Promise.resolve(run).catch(err => {
+      console.error('[server] 未处理的错误:', err);
+      if (!res.headersSent) sendError(res, 500, 'internal_error');
+      else res.destroy();
+    });
+  });
+
+  return {
+    server,
+    store,
+    close() {
+      try {
+        store.close();
+      } catch {}
+    },
+  };
+}
+
+// ── 直接运行入口 ────────────────────────────────────────
+const isMain =
+  process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+
+if (isMain) {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const root = resolve(here, '..');
+  const dbPath = process.env.SQUISHY_DB || join(root, 'server', 'data', 'app.db');
+  const port = Number(process.env.PORT || 8787);
+  const host = process.env.HOST || '127.0.0.1';
+  const app = createApp({ root, dbPath });
+  app.server.on('error', err => {
+    console.error('[server] 启动失败:', err.message);
+    process.exit(1);
+  });
+  app.server.listen(port, host, () => {
+    console.log(`[server] 已启动：http://${host}:${port}/`);
+    console.log(`[server] 数据库：${dbPath}`);
+  });
+  const shutdown = () => {
+    app.server.close(() => {
+      app.close();
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 1500).unref();
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}

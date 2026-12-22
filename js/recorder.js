@@ -1,4 +1,5 @@
 // 一键录制 3D 画面 + 立体声 ASMR 音轨（兼容 iOS/iPadOS Safari MP4 与 Chrome WebM）
+import { t } from './i18n.js';
 
 export function createRecorder({ canvas, getAudioStream, onStateChange }) {
   let recorder = null;
@@ -40,7 +41,7 @@ export function createRecorder({ canvas, getAudioStream, onStateChange }) {
     // iOS / iPadOS 优先呼出系统分享面板（可直接存到相册）
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: '脆皮捏捏 ASMR' });
+        await navigator.share({ files: [file], title: t('rec.shareTitle') });
         return { shared: true, filename };
       } catch (e) {
         if (e && e.name === 'AbortError') return { shared: false, cancelled: true, filename };
@@ -61,7 +62,7 @@ export function createRecorder({ canvas, getAudioStream, onStateChange }) {
   function start() {
     if (active) return false;
     if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
-      onStateChange?.({ active: false, error: '当前浏览器不支持直接录屏，可点击标题进入纯净画面后用系统录屏' });
+      onStateChange?.({ active: false, error: t('rec.unsupported') });
       return false;
     }
 
@@ -80,7 +81,7 @@ export function createRecorder({ canvas, getAudioStream, onStateChange }) {
         ? new MediaRecorder(combined, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
         : new MediaRecorder(combined);
     } catch (e) {
-      onStateChange?.({ active: false, error: '录制初始化失败：' + (e.message || e) });
+      onStateChange?.({ active: false, error: t('rec.initFailed', { message: e.message || e }) });
       return false;
     }
 

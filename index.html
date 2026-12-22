@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en" data-locale="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#fbe3f1">
-<title>脆皮捏捏 Pro · 3D ASMR 解压</title>
+<meta name="description" content="A 3D ASMR squishy toy — crack, peel and crush crispy wax shells with realistic sound.">
+<title>Crispy Squishy Pro · 3D ASMR Stress Relief</title>
 <style>
   :root { --ink:#5b4660; --pill:rgba(255,255,255,.62); --line:rgba(255,255,255,.9); --accent:#ff8fab; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
@@ -98,6 +99,7 @@
   }
 </style>
 <link rel="stylesheet" href="css/pro.css">
+<link rel="stylesheet" href="css/account.css">
 </head>
 <body>
 <canvas id="stage"></canvas>
@@ -107,18 +109,18 @@
 
 <button id="back" class="pillbtn glass">
   <svg class="ico" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
-  <span>全部捏捏</span>
+  <span data-i18n="nav.back">All Squishies</span>
 </button>
-<button id="cleanExit" aria-label="显示按钮"></button>
-<button id="recPill" title="点击停止录制"><span class="dot"></span><span id="recTime">00:00</span> 停止</button>
+<button id="cleanExit" aria-label="Show controls" data-i18n-aria="nav.showControls"></button>
+<button id="recPill" title="Tap to stop recording" data-i18n-title="rec.stopTitle"><span class="dot"></span><span id="recTime">00:00</span> <span data-i18n="rec.stop">Stop</span></button>
 
 <header>
   <div class="title-row">
-    <h1 id="toyTitle" title="点击进入纯净画面">电子捏捏</h1>
+    <h1 id="toyTitle" title="Tap for clean view" data-i18n-title="header.cleanTitle" data-i18n="app.defaultToyTitle">Digital Squishies</h1>
     <span id="tempBadge" data-mode="room">22°C</span>
   </div>
   <div id="crackHud" class="glass">
-    <span id="crackLabel">脆壳 0%</span>
+    <span id="crackLabel" data-i18n="crack.label">Shell 0%</span>
     <div id="crackBarTrack"><div id="crackBarFill"></div></div>
   </div>
 </header>
@@ -128,11 +130,11 @@
 <div id="hintTool"><svg fill="none" stroke="#5b4660" stroke-opacity=".5" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path/></svg><i>👇</i></div>
 
 <div id="topright">
-  <button id="reset" class="pillbtn glass" title="把这只捏捏恢复成全新的">
+  <button id="reset" class="pillbtn glass" title="Restore this squishy to brand new" data-i18n-title="reset.title">
     <svg class="ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-    <span>重置</span>
+    <span data-i18n="reset">Reset</span>
   </button>
-  <button id="sound" class="icon glass" title="声音" aria-label="切换声音">
+  <button id="sound" class="icon glass" title="Sound" aria-label="Toggle sound" data-i18n-title="sound.title" data-i18n-aria="sound.aria">
     <svg class="ico" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>
   </button>
 </div>
@@ -140,188 +142,188 @@
 <div id="tools" class="glass">
   <button data-tool="poke" class="on">
     <svg class="ico" viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M9 12V7a1.5 1.5 0 0 1 3 0"/><path d="M12 9a1.5 1.5 0 0 1 3 0v3"/><path d="M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a5.5 5.5 0 0 1-5-3.2L4.6 15a1.4 1.4 0 0 1 2.2-1.6L9 15"/></svg>
-    <span>戳</span>
+    <span data-i18n="tool.poke">Poke</span>
   </button>
   <button data-tool="pinch">
     <svg class="ico" viewBox="0 0 24 24"><path d="M7 5l4 5-4 5"/><path d="M17 5l-4 5 4 5"/><circle cx="12" cy="10" r="1.5" fill="currentColor" stroke="none"/></svg>
-    <span>捏</span>
+    <span data-i18n="tool.pinch">Pinch</span>
   </button>
   <button data-tool="palm">
     <svg class="ico" viewBox="0 0 24 24"><path d="M4 16h16"/><path d="M12 4v9"/><path d="M8.5 9.5L12 13l3.5-3.5"/><path d="M6 19h12"/></svg>
-    <span>压</span>
+    <span data-i18n="tool.palm">Press</span>
   </button>
   <button data-tool="peel">
     <svg class="ico" viewBox="0 0 24 24"><path d="M4 18c4-1 7-4 8-8 1-4 4-6 8-6"/><path d="M12 10l3.5-1.5L14 12"/><path d="M6 20h12"/></svg>
-    <span>剥壳</span>
+    <span data-i18n="tool.peel">Peel</span>
   </button>
 </div>
 
 <div id="rightRail" class="glass">
-  <button id="btnTemp" title="切换冷藏 / 室温 / 捂热">
+  <button id="btnTemp" title="Switch chilled / room / warm" data-i18n-title="temp.title">
     <svg class="ico" viewBox="0 0 24 24"><path d="M12 2v20"/><path d="M4.93 7l14.14 10"/><path d="M19.07 7L4.93 17"/><path d="M9 4l3 2 3-2"/><path d="M9 20l3-2 3 2"/></svg>
-    <span id="btnTempLabel">冷藏</span>
+    <span id="btnTempLabel" data-i18n="temp.btnRoom">Chill</span>
   </button>
-  <button id="btnTray" title="切换托盘材质与碰撞音色">
+  <button id="btnTray" title="Switch tray material &amp; impact sound" data-i18n-title="tray.title">
     <svg class="ico" viewBox="0 0 24 24"><ellipse cx="12" cy="14" rx="9" ry="4"/><path d="M3 14v2c0 2.2 4 4 9 4s9-1.8 9-4v-2"/></svg>
-    <span id="btnTrayLabel">陶瓷盘</span>
+    <span id="btnTrayLabel" data-i18n="tray.ceramic">Ceramic</span>
   </button>
-  <button id="btnAsmr" class="on" title="贴耳立体声 ASMR 模式">
+  <button id="btnAsmr" class="on" title="Binaural ASMR mode (headphones recommended)" data-i18n-title="asmr.title">
     <svg class="ico" viewBox="0 0 24 24"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2" y="13" width="4" height="7" rx="2"/><rect x="18" y="13" width="4" height="7" rx="2"/></svg>
-    <span>ASMR</span>
+    <span data-i18n="rail.asmr">ASMR</span>
   </button>
-  <button id="btnDiy" title="DIY 淋蜡工坊">
+  <button id="btnDiy" title="DIY Wax Studio" data-i18n-title="diy.title">
     <svg class="ico" viewBox="0 0 24 24"><path d="M12 3l2.2 4.8L19 10l-4.8 2.2L12 17l-2.2-4.8L5 10l4.8-2.2L12 3z"/><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/></svg>
-    <span>淋蜡</span>
+    <span data-i18n="rail.diy">Wax</span>
   </button>
-  <button id="btnRec" title="录制 ASMR 解压视频">
+  <button id="btnRec" title="Record ASMR squish video" data-i18n-title="rec.title">
     <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/></svg>
-    <span>录制</span>
+    <span data-i18n="rail.record">Record</span>
   </button>
 </div>
 
-<aside id="diyDrawer" aria-label="DIY 淋蜡工坊">
+<aside id="diyDrawer" aria-label="DIY Wax Studio" data-i18n-aria="diy.title">
   <div class="diy-head">
-    <h2>DIY 淋蜡工坊</h2>
-    <button id="diyClose" class="diy-close" aria-label="关闭工坊">
+    <h2 data-i18n="diy.title">DIY Wax Studio</h2>
+    <button id="diyClose" class="diy-close" aria-label="Close studio" data-i18n-aria="diy.close">
       <svg class="ico" viewBox="0 0 24 24"><path d="M18 6L6 18"/><path d="M6 6l12 12"/></svg>
     </button>
   </div>
   <div class="diy-body">
     <div class="diy-group">
-      <label>造型模板</label>
+      <label data-i18n="diy.shape">Shape</label>
       <div class="diy-chips" data-diy="shape">
-        <button data-val="crisp" class="on">经典团子</button>
-        <button data-val="sweetpotato">烤红薯</button>
-        <button data-val="pineapple">菠萝包</button>
-        <button data-val="peach">白桃</button>
-        <button data-val="donut">甜甜圈</button>
-        <button data-val="egg">流心蛋</button>
+        <button data-val="crisp" class="on" data-i18n="diy.shape.crisp">Classic Mochi</button>
+        <button data-val="sweetpotato" data-i18n="diy.shape.sweetpotato">Sweet Potato</button>
+        <button data-val="pineapple" data-i18n="diy.shape.pineapple">Pineapple Bun</button>
+        <button data-val="peach" data-i18n="diy.shape.peach">White Peach</button>
+        <button data-val="donut" data-i18n="diy.shape.donut">Donut</button>
+        <button data-val="egg" data-i18n="diy.shape.egg">Lava Egg</button>
       </div>
     </div>
     <div class="diy-group">
-      <label>内芯质感</label>
+      <label data-i18n="diy.coreStyle">Core texture</label>
       <div class="diy-chips" data-diy="coreStyle">
-        <button data-val="solid">纯色软泥</button>
-        <button data-val="marble" class="on">大理石混色</button>
-        <button data-val="burst">爆浆流心</button>
+        <button data-val="solid" data-i18n="diy.core.solid">Solid Clay</button>
+        <button data-val="marble" class="on" data-i18n="diy.core.marble">Marbled Clay</button>
+        <button data-val="burst" data-i18n="diy.core.burst">Molten Core</button>
       </div>
     </div>
     <div class="diy-group">
-      <label>内芯颜色</label>
+      <label data-i18n="diy.coreColor">Core color</label>
       <div class="diy-swatches" data-diy="coreColor">
-        <button class="swatch on" data-val="#ff96b2" style="background:#ff96b2" aria-label="草莓粉"></button>
-        <button class="swatch" data-val="#ffd166" style="background:#ffd166" aria-label="蜜薯金"></button>
-        <button class="swatch" data-val="#a8e6cf" style="background:#a8e6cf" aria-label="抹茶薄荷"></button>
-        <button class="swatch" data-val="#c7b8ff" style="background:#c7b8ff" aria-label="香芋紫"></button>
-        <button class="swatch" data-val="#fff3dc" style="background:#fff3dc" aria-label="奶白"></button>
-        <button class="swatch" data-val="#8d5b3c" style="background:#8d5b3c" aria-label="可可棕"></button>
+        <button class="swatch on" data-val="#ff96b2" style="background:#ff96b2" aria-label="Strawberry Pink" data-i18n-aria="diy.color.strawberry"></button>
+        <button class="swatch" data-val="#ffd166" style="background:#ffd166" aria-label="Honey Gold" data-i18n-aria="diy.color.honey"></button>
+        <button class="swatch" data-val="#a8e6cf" style="background:#a8e6cf" aria-label="Matcha Mint" data-i18n-aria="diy.color.matcha"></button>
+        <button class="swatch" data-val="#c7b8ff" style="background:#c7b8ff" aria-label="Taro Purple" data-i18n-aria="diy.color.taro"></button>
+        <button class="swatch" data-val="#fff3dc" style="background:#fff3dc" aria-label="Milky White" data-i18n-aria="diy.color.milk"></button>
+        <button class="swatch" data-val="#8d5b3c" style="background:#8d5b3c" aria-label="Cocoa Brown" data-i18n-aria="diy.color.cocoa"></button>
       </div>
     </div>
     <div class="diy-group">
-      <label>脆皮蜡色</label>
+      <label data-i18n="diy.waxColor">Shell wax color</label>
       <div class="diy-swatches" data-diy="waxColor">
-        <button class="swatch on" data-val="#fffaf5" style="background:#fffaf5" aria-label="奶白蜡"></button>
-        <button class="swatch" data-val="#ffd4e2" style="background:#ffd4e2" aria-label="樱花粉蜡"></button>
-        <button class="swatch" data-val="#ffe29a" style="background:#ffe29a" aria-label="琥珀蜜蜡"></button>
-        <button class="swatch" data-val="#c9f0d8" style="background:#c9f0d8" aria-label="青提冰蜡"></button>
-        <button class="swatch" data-val="#c8e7ff" style="background:#c8e7ff" aria-label="海盐冰壳"></button>
-        <button class="swatch" data-val="#5b3319" style="background:#5b3319" aria-label="黑巧脆壳"></button>
+        <button class="swatch on" data-val="#fffaf5" style="background:#fffaf5" aria-label="Milky Wax" data-i18n-aria="diy.wax.milk"></button>
+        <button class="swatch" data-val="#ffd4e2" style="background:#ffd4e2" aria-label="Sakura Pink Wax" data-i18n-aria="diy.wax.sakura"></button>
+        <button class="swatch" data-val="#ffe29a" style="background:#ffe29a" aria-label="Amber Wax" data-i18n-aria="diy.wax.amber"></button>
+        <button class="swatch" data-val="#c9f0d8" style="background:#c9f0d8" aria-label="Green Grape Ice Wax" data-i18n-aria="diy.wax.grape"></button>
+        <button class="swatch" data-val="#c8e7ff" style="background:#c8e7ff" aria-label="Sea Salt Shell" data-i18n-aria="diy.wax.seasalt"></button>
+        <button class="swatch" data-val="#5b3319" style="background:#5b3319" aria-label="Dark Chocolate Shell" data-i18n-aria="diy.wax.dark"></button>
       </div>
     </div>
     <div class="diy-group">
-      <label>淋蜡层数 <span id="diyLayerVal">2 层标准</span></label>
+      <label><span data-i18n="diy.layersLabel">Wax layers</span> <span id="diyLayerVal">2 layers · Classic</span></label>
       <div class="diy-chips" data-diy="waxLayers">
-        <button data-val="1">1层薄脆</button>
-        <button data-val="2" class="on">2层标准</button>
-        <button data-val="3">3层厚壳</button>
+        <button data-val="1" data-i18n="diy.layer.1">1 · Thin</button>
+        <button data-val="2" class="on" data-i18n="diy.layer.2">2 · Classic</button>
+        <button data-val="3" data-i18n="diy.layer.3">3 · Thick</button>
       </div>
     </div>
     <div class="diy-group">
-      <label>透光冰感 <span id="diyClearVal">35%</span></label>
+      <label><span data-i18n="diy.clearLabel">Ice translucency</span> <span id="diyClearVal">35%</span></label>
       <input id="diyClearSlider" class="diy-slider" type="range" min="0" max="85" value="35">
     </div>
     <div class="diy-group">
-      <label>表面撒料（碎壳一起飞溅）</label>
+      <label data-i18n="diy.topping">Toppings (fly off with the shell)</label>
       <div class="diy-chips" data-diy="topping">
-        <button data-val="none">纯素</button>
-        <button data-val="sprinkles" class="on">彩虹糖珠</button>
-        <button data-val="nuts">焦糖坚果碎</button>
-        <button data-val="gold">金箔碎</button>
+        <button data-val="none" data-i18n="diy.topping.none">Plain</button>
+        <button data-val="sprinkles" class="on" data-i18n="diy.topping.sprinkles">Rainbow Sprinkles</button>
+        <button data-val="nuts" data-i18n="diy.topping.nuts">Caramel Nuts</button>
+        <button data-val="gold" data-i18n="diy.topping.gold">Gold Flakes</button>
       </div>
     </div>
   </div>
   <div class="diy-foot">
-    <button id="diyDipBtn" class="diy-btn primary">蘸热蜡锅</button>
-    <button id="diyChillPlay" class="diy-btn ice">速冻开捏</button>
+    <button id="diyDipBtn" class="diy-btn primary" data-i18n="diy.dip">Dip in Hot Wax</button>
+    <button id="diyChillPlay" class="diy-btn ice" data-i18n="diy.freeze">Freeze &amp; Squish</button>
   </div>
 </aside>
 
 <div id="bottom">
   <div id="feel" class="seg glass">
-    <button data-feel="bouncy" class="on">Q弹硅胶</button>
-    <button data-feel="slow">奶油感</button>
-    <button data-feel="water">水感</button>
+    <button data-feel="bouncy" class="on" data-i18n="feel.bouncy">Bouncy Silicone</button>
+    <button data-feel="slow" data-i18n="feel.slow">Creamy</button>
+    <button data-feel="water" data-i18n="feel.water">Watery</button>
   </div>
 </div>
 <div id="home">
-  <h1>脆皮捏捏 Pro</h1>
+  <h1 data-i18n="app.name">Crispy Squishy Pro</h1>
   <button id="openDiyHome" class="hero-diy">
     <div class="hero-diy-info">
-      <h3>DIY 淋蜡脆皮工坊</h3>
-      <p>自选造型、内芯流心、淋 1~3 层脆蜡、撒料并放进冰箱速冻，再亲手压爆</p>
+      <h3 data-i18n="home.heroTitle">DIY Wax-Dip Studio</h3>
+      <p data-i18n="home.heroDesc">Pick a shape, a molten or marbled core, 1–3 wax layers and toppings. Chill it, then smash it.</p>
     </div>
-    <span class="hero-diy-cta">开始定制</span>
+    <span class="hero-diy-cta" data-i18n="home.heroCta">Start Customizing</span>
   </button>
   <section>
-    <h2>脆皮捏捏 <small>支持击穿阻力 · 碎片真脱落 · 冷藏更脆 · 剥壳玩法</small></h2>
+    <h2><span data-i18n="home.secCrispy">Crispy Squishies</span> <small data-i18n="home.secCrispySub">Snap-through resistance · real falling shards · extra crunchy chilled · peel mode</small></h2>
     <div class="grid big">
-      <button class="card glass" data-toy="sweetpotato" data-name="流心烤红薯"><span class="badge-new">NEW</span><span class="thumb"></span><b>流心烤红薯</b></button>
-      <button class="card glass" data-toy="pineapple" data-name="酥皮菠萝包"><span class="badge-new">NEW</span><span class="thumb"></span><b>酥皮菠萝包</b></button>
-      <button class="card glass" data-toy="peach" data-name="爆浆白桃"><span class="badge-new">NEW</span><span class="thumb"></span><b>爆浆白桃</b></button>
-      <button class="card glass" data-toy="crisp" data-name="脆皮捏捏"><span class="thumb"></span><b>脆皮捏捏</b></button>
-      <button class="card glass" data-toy="layer" data-name="多层脆皮捏捏"><span class="thumb"></span><b>多层脆皮捏捏</b></button>
-      <button class="card glass" data-toy="burger" data-name="汉堡捏捏"><span class="thumb"></span><b>汉堡捏捏</b></button>
-      <button class="card glass" data-toy="fries" data-name="薯条捏捏"><span class="thumb"></span><b>薯条捏捏</b></button>
-      <button class="card glass" data-toy="donut" data-name="甜甜圈捏捏"><span class="thumb"></span><b>甜甜圈捏捏</b></button>
-      <button class="card glass" data-toy="carrot" data-name="胡萝卜捏捏"><span class="thumb"></span><b>胡萝卜捏捏</b></button>
-      <button class="card glass" data-toy="hotdog" data-name="热狗捏捏"><span class="thumb"></span><b>热狗捏捏</b></button>
-      <button class="card glass" data-toy="bread" data-name="面包捏捏"><span class="thumb"></span><b>面包捏捏</b></button>
-      <button class="card glass" data-toy="ice" data-name="脆皮冰激凌"><span class="thumb"></span><b>脆皮冰激凌</b></button>
-      <button class="card glass" data-toy="egg" data-name="咸鸭蛋捏捏"><span class="thumb"></span><b>咸鸭蛋捏捏</b></button>
-      <button class="card glass" data-toy="mango" data-name="芒果爆浆捏捏"><span class="thumb"></span><b>芒果爆浆捏捏</b></button>
-      <button class="card glass" data-toy="choco" data-name="巧克力脆球捏捏"><span class="thumb"></span><b>巧克力脆球捏捏</b></button>
-      <button class="card glass" data-toy="melon" data-name="西瓜捏捏"><span class="thumb"></span><b>西瓜捏捏</b></button>
-      <button class="card glass" data-toy="berry" data-name="草莓捏捏"><span class="thumb"></span><b>草莓捏捏</b></button>
-      <button class="card glass" data-toy="apple" data-name="苹果片捏捏"><span class="thumb"></span><b>苹果片捏捏</b></button>
-      <button class="card glass" data-toy="citrus" data-name="橙子柠檬片捏捏"><span class="thumb"></span><b>橙子柠檬片捏捏</b></button>
+      <button class="card glass" data-toy="sweetpotato" data-name="Molten Sweet Potato"><span class="badge-new">NEW</span><span class="thumb"></span><b data-i18n="toy.sweetpotato">Molten Sweet Potato</b></button>
+      <button class="card glass" data-toy="pineapple" data-name="Crispy Pineapple Bun"><span class="badge-new">NEW</span><span class="thumb"></span><b data-i18n="toy.pineapple">Crispy Pineapple Bun</b></button>
+      <button class="card glass" data-toy="peach" data-name="Bursting White Peach"><span class="badge-new">NEW</span><span class="thumb"></span><b data-i18n="toy.peach">Bursting White Peach</b></button>
+      <button class="card glass" data-toy="crisp" data-name="Crispy Squishy"><span class="thumb"></span><b data-i18n="toy.crisp">Crispy Squishy</b></button>
+      <button class="card glass" data-toy="layer" data-name="Layer Crispy Squishy"><span class="thumb"></span><b data-i18n="toy.layer">Layer Crispy Squishy</b></button>
+      <button class="card glass" data-toy="burger" data-name="Squishy Burger"><span class="thumb"></span><b data-i18n="toy.burger">Squishy Burger</b></button>
+      <button class="card glass" data-toy="fries" data-name="Squishy Fries"><span class="thumb"></span><b data-i18n="toy.fries">Squishy Fries</b></button>
+      <button class="card glass" data-toy="donut" data-name="Squishy Donut"><span class="thumb"></span><b data-i18n="toy.donut">Squishy Donut</b></button>
+      <button class="card glass" data-toy="carrot" data-name="Squishy Carrot"><span class="thumb"></span><b data-i18n="toy.carrot">Squishy Carrot</b></button>
+      <button class="card glass" data-toy="hotdog" data-name="Squishy Hot Dog"><span class="thumb"></span><b data-i18n="toy.hotdog">Squishy Hot Dog</b></button>
+      <button class="card glass" data-toy="bread" data-name="Squishy Bread"><span class="thumb"></span><b data-i18n="toy.bread">Squishy Bread</b></button>
+      <button class="card glass" data-toy="ice" data-name="Crispy Ice Cream"><span class="thumb"></span><b data-i18n="toy.ice">Crispy Ice Cream</b></button>
+      <button class="card glass" data-toy="egg" data-name="Salted Duck Egg"><span class="thumb"></span><b data-i18n="toy.egg">Salted Duck Egg</b></button>
+      <button class="card glass" data-toy="mango" data-name="Bursting Mango Squishy"><span class="thumb"></span><b data-i18n="toy.mango">Bursting Mango Squishy</b></button>
+      <button class="card glass" data-toy="choco" data-name="Chocolate Crispy Ball"><span class="thumb"></span><b data-i18n="toy.choco">Chocolate Crispy Ball</b></button>
+      <button class="card glass" data-toy="melon" data-name="Squishy Watermelon"><span class="thumb"></span><b data-i18n="toy.melon">Squishy Watermelon</b></button>
+      <button class="card glass" data-toy="berry" data-name="Squishy Strawberry"><span class="thumb"></span><b data-i18n="toy.berry">Squishy Strawberry</b></button>
+      <button class="card glass" data-toy="apple" data-name="Apple Slice Squishy"><span class="thumb"></span><b data-i18n="toy.apple">Apple Slice Squishy</b></button>
+      <button class="card glass" data-toy="citrus" data-name="Citrus Slice Squishy"><span class="thumb"></span><b data-i18n="toy.citrus">Citrus Slice Squishy</b></button>
     </div>
   </section>
   <section>
-    <h2>球皮捏捏</h2>
+    <h2 data-i18n="home.secBall">Ball-Skin Squishies</h2>
     <div class="grid">
-      <button class="card glass" data-toy="malt" data-name="麦芽糖捏捏"><span class="thumb"></span><b>麦芽糖捏捏</b></button>
-      <button class="card glass" data-toy="bead" data-name="粉珠捏捏"><span class="thumb"></span><b>粉珠捏捏</b></button>
-      <button class="card glass" data-toy="pearl" data-name="蓝珠捏捏"><span class="thumb"></span><b>蓝珠捏捏</b></button>
-      <button class="card glass" data-toy="brick" data-name="积木捏捏"><span class="thumb"></span><b>积木捏捏</b></button>
-      <button class="card glass" data-toy="butter" data-name="凡士林黄油条捏捏"><span class="thumb"></span><b>凡士林黄油条捏捏</b></button>
+      <button class="card glass" data-toy="malt" data-name="Maltose Squishy"><span class="thumb"></span><b data-i18n="toy.malt">Maltose Squishy</b></button>
+      <button class="card glass" data-toy="bead" data-name="Pink Bead Squishy"><span class="thumb"></span><b data-i18n="toy.bead">Pink Bead Squishy</b></button>
+      <button class="card glass" data-toy="pearl" data-name="Blue Pearl Squishy"><span class="thumb"></span><b data-i18n="toy.pearl">Blue Pearl Squishy</b></button>
+      <button class="card glass" data-toy="brick" data-name="Building Block Squishy"><span class="thumb"></span><b data-i18n="toy.brick">Building Block Squishy</b></button>
+      <button class="card glass" data-toy="butter" data-name="Butter Stick Squishy"><span class="thumb"></span><b data-i18n="toy.butter">Butter Stick Squishy</b></button>
     </div>
   </section>
   <section>
-    <h2>气泡捏捏</h2>
+    <h2 data-i18n="home.secFizz">Fizzy Squishies</h2>
     <div class="grid">
-      <button class="card glass" data-toy="fizz" data-name="碳酸小袋子捏捏"><span class="thumb"></span><b>碳酸小袋子捏捏</b></button>
-      <button class="card glass" data-toy="fizzO" data-name="橘子气泡水捏捏"><span class="thumb"></span><b>橘子气泡水捏捏</b></button>
-      <button class="card glass" data-toy="fizzC" data-name="可乐气泡水捏捏"><span class="thumb"></span><b>可乐气泡水捏捏</b></button>
-      <button class="card glass" data-toy="fizzL" data-name="荔枝气泡水捏捏"><span class="thumb"></span><b>荔枝气泡水捏捏</b></button>
+      <button class="card glass" data-toy="fizz" data-name="Fizzy Pouch Squishy"><span class="thumb"></span><b data-i18n="toy.fizz">Fizzy Pouch Squishy</b></button>
+      <button class="card glass" data-toy="fizzO" data-name="Orange Soda Squishy"><span class="thumb"></span><b data-i18n="toy.fizzO">Orange Soda Squishy</b></button>
+      <button class="card glass" data-toy="fizzC" data-name="Cola Soda Squishy"><span class="thumb"></span><b data-i18n="toy.fizzC">Cola Soda Squishy</b></button>
+      <button class="card glass" data-toy="fizzL" data-name="Lychee Soda Squishy"><span class="thumb"></span><b data-i18n="toy.fizzL">Lychee Soda Squishy</b></button>
     </div>
   </section>
   <section>
-    <h2>其他</h2>
+    <h2 data-i18n="home.secMore">More Squishies</h2>
     <div class="grid">
-      <button class="card glass" data-toy="soap" data-name="肥皂球捏捏"><span class="thumb"></span><b>肥皂球捏捏</b></button>
-      <button class="card glass" data-toy="cake" data-name="草莓蛋糕"><span class="thumb"></span><b>草莓蛋糕</b></button>
-      <button class="card glass" data-toy="cat" data-name="奶油小猫"><span class="thumb"></span><b>奶油小猫</b></button>
-      <button class="card glass" data-toy="slime" data-name="史莱姆"><span class="thumb"></span><b>史莱姆</b></button>
+      <button class="card glass" data-toy="soap" data-name="Soap Ball Squishy"><span class="thumb"></span><b data-i18n="toy.soap">Soap Ball Squishy</b></button>
+      <button class="card glass" data-toy="cake" data-name="Strawberry Cake"><span class="thumb"></span><b data-i18n="toy.cake">Strawberry Cake</b></button>
+      <button class="card glass" data-toy="cat" data-name="Cream Kitty"><span class="thumb"></span><b data-i18n="toy.cat">Cream Kitty</b></button>
+      <button class="card glass" data-toy="slime" data-name="Slime"><span class="thumb"></span><b data-i18n="toy.slime">Slime</b></button>
     </div>
   </section>
 </div>
@@ -338,7 +340,15 @@
     if (window.__loaded) return;
     const el = document.getElementById('err');
     el.style.display = 'flex';
-    el.textContent = '加载失败：' + (e.message || '请检查网络（需要从 CDN 加载 three.js）');
+    const I = window.NIE_I18N;
+    if (I) {
+      el.textContent = I.t('err.loadFailed') + ' ' + (e.message || I.t('err.checkNetwork'));
+      return;
+    }
+    const q = new URLSearchParams(location.search).get('lang');
+    const zh = q ? /^zh/i.test(q) : (() => { try { return localStorage.getItem('nie-locale') === 'zh'; } catch { return false; } })();
+    el.textContent = (zh ? '加载失败：' : 'Failed to load: ') +
+      (e.message || (zh ? '请检查网络（需要从 CDN 加载 three.js）' : 'Check your connection (three.js loads from a CDN)'));
   });
 </script>
 <script src="sounds.js"></script>
@@ -355,6 +365,8 @@ import {
   DIY_DEFAULTS, makeCustomClayTex
 } from './js/tray-and-toys.js';
 import { createRecorder } from './js/recorder.js';
+import { t } from './js/i18n.js';
+import { createAccount } from './js/account.js';
 
 /* ───────────────────────── 配置 ───────────────────────── */
 // 手感预设：全部用“弹簧常数”表达，与帧率无关
@@ -485,8 +497,9 @@ function setTray(kind, silent = false) {
   plate.material.clearcoatRoughness = preset.clearcoatRoughness;
   plate.material.needsUpdate = true;
   const lbl = document.getElementById('btnTrayLabel');
-  if (lbl) lbl.textContent = preset.label;
-  if (!silent) showToast('托盘已切换：' + preset.label);
+  const trayName = t('tray.' + kind);
+  if (lbl) lbl.textContent = trayName;
+  if (!silent) showToast(t('toast.traySwitched', { name: trayName }));
 }
 setTray('ceramic', true);
 
@@ -1062,6 +1075,7 @@ function onDown(e) {
     return;
   }
 
+  account.hit(toyName);
   controls.enabled = false;
   try { canvas.setPointerCapture(e.pointerId); } catch {}
 
@@ -1168,7 +1182,7 @@ canvas.addEventListener('contextmenu', e => e.preventDefault());
 for (const b of document.querySelectorAll('#tools button')) b.onclick = () => {
   tool = b.dataset.tool; hintDone('tool');
   document.querySelectorAll('#tools button').forEach(x => x.classList.toggle('on', x === b));
-  if (tool === 'peel' && TOYS[toyName].wax) showToast('沿蜡壳表面滑动，把脆皮整片掀下来');
+  if (tool === 'peel' && TOYS[toyName].wax) showToast(t('toast.peelHint'));
 };
 for (const b of document.querySelectorAll('#feel button')) b.onclick = () => {
   feelName = b.dataset.feel;
@@ -2510,12 +2524,12 @@ function updateCrackHud() {
   const pct = total ? Math.round((broken / total) * 100) : 0;
   const lbl = document.getElementById('crackLabel');
   const bar = document.getElementById('crackBarFill');
-  if (lbl) lbl.textContent = pct >= 96 ? '全碎达成' : `脆壳碎裂 ${pct}%`;
+  if (lbl) lbl.textContent = pct >= 96 ? t('crack.done') : t('crack.progress', { pct });
   if (bar) bar.style.width = pct + '%';
   if (pct >= 96 && !PRO.allCrushedNotified && playing) {
     PRO.allCrushedNotified = true;
     sfx.allCrushed();
-    showToast('整颗脆壳已全碎！点击托盘碎片还能二次捏成渣');
+    showToast(t('crack.toastDone'));
   }
 }
 
@@ -4120,10 +4134,23 @@ function hintDom() {
   }
 }
 controls.addEventListener('start', () => { if (playing) hintDone('rot'); });
+function updateToyTitle() {
+  const el = document.getElementById('toyTitle');
+  if (!el) return;
+  if (!playing) {
+    el.dataset.i18n = 'app.defaultToyTitle';
+    el.textContent = t('app.defaultToyTitle');
+    return;
+  }
+  delete el.dataset.i18n;
+  if (toyName === 'diy') { el.textContent = t('toy.diy'); return; }
+  const card = document.querySelector(`.card[data-toy="${toyName}"]`);
+  el.textContent = (card && card.dataset.name) || t('toy.' + toyName);
+}
 function enterToy(el) {
   loadToy(el.dataset.toy); hintStart(TOYS[el.dataset.toy]);
-  document.getElementById('toyTitle').textContent = el.dataset.name;
   document.body.classList.add('playing'); playing = true;
+  updateToyTitle();
   resize(); homeCam();
   if (TOYS[el.dataset.toy].top) { camera.position.set(0, 4.3, 4.3); controls.target.set(0, 0.25, 0); controls.update(); }      // 扁平的捏捏：从斜上方看
   if (innerWidth < innerHeight * 0.8 && !TOYS[el.dataset.toy].fluid) {      // 手机竖屏：镜头再拉近，捏捏看起来大 20%；但横着很长的（胡萝卜、热狗）拉近到刚好不出屏幕为止
@@ -4132,17 +4159,21 @@ function enterToy(el) {
     camera.position.sub(controls.target).multiplyScalar(1 / Math.min(1.2, 0.93 / e)).add(controls.target); controls.update();
   }
 }
-for (const el of document.querySelectorAll('.card[data-toy]')) el.onclick = () => enterToy(el);
-document.getElementById('reset').onclick = () => {        // 重置：当前这只恢复成全新的，视角也回正
+const account = createAccount(showToast);
+for (const el of document.querySelectorAll('.card[data-toy]')) {
+  el.onclick = () => account.start(el.dataset.toy, () => enterToy(el));
+}
+document.getElementById('reset').onclick = () => account.start(toyName, () => {        // 重置：当前这只恢复成全新的，视角也回正
   loadToy(toyName); homeCam();
-  showToast('已复原为全新未碎状态');
-};
+  showToast(t('toast.reset'));
+});
 document.getElementById('back').onclick = () => {
+  account.end();
   if (recorder.active) recorder.stop();
   document.getElementById('diyDrawer').classList.remove('open');
   for (const f of fingers) scene.remove(f.mesh);
   fingers.length = 0; touches.clear(); controls.enabled = true;
-  playing = false; document.body.classList.remove('playing'); hintStop();
+  playing = false; document.body.classList.remove('playing'); hintStop(); updateToyTitle();
 };
 
 // ───────────────────────── Pro 交互：冷藏温度 / 托盘材质 / ASMR / DIY 淋蜡工坊 / 一键录屏 ─────────────────────────
@@ -4154,13 +4185,13 @@ function updateTempUi() {
   const deg = Math.round(PRO.tempC);
   if (badge) {
     badge.dataset.mode = PRO.tempMode;
-    badge.textContent = PRO.tempMode === 'chilled' ? `冰脆 ${deg}°C` : PRO.tempMode === 'warm' ? `微暖 ${deg}°C` : `室温 ${deg}°C`;
+    badge.textContent = PRO.tempMode === 'chilled' ? t('temp.badgeChilled', { deg }) : PRO.tempMode === 'warm' ? t('temp.badgeWarm', { deg }) : t('temp.badgeRoom', { deg });
   }
   if (btn) {
     btn.classList.toggle('ice-on', PRO.tempMode === 'chilled');
     btn.classList.toggle('warm-on', PRO.tempMode === 'warm');
   }
-  if (lbl) lbl.textContent = PRO.tempMode === 'chilled' ? '冷藏中' : PRO.tempMode === 'warm' ? '已捂热' : '冷藏';
+  if (lbl) lbl.textContent = PRO.tempMode === 'chilled' ? t('temp.btnChilled') : PRO.tempMode === 'warm' ? t('temp.btnWarm') : t('temp.btnRoom');
   if (frost) frost.classList.toggle('chilled', PRO.tempMode === 'chilled' && PRO.tempC < 10);
 }
 
@@ -4178,11 +4209,11 @@ function setTempMode(mode, withFeedback = true) {
         frost.classList.add('flash');
         setTimeout(() => frost.classList.remove('flash'), 750);
       }
-      showToast('冰箱冷藏 -4°C：蜡壳更脆、音效更清亮、碎片更易崩飞');
+      showToast(t('temp.toastChilled'));
     } else if (mode === 'warm') {
-      showToast('手温捂热 36°C：蜡壳变韧粘泥，声音偏醇厚');
+      showToast(t('temp.toastWarm'));
     } else {
-      showToast('已恢复室温 22°C 标准脆度');
+      showToast(t('temp.toastRoom'));
     }
   }
 }
@@ -4206,7 +4237,7 @@ document.getElementById('btnAsmr').onclick = function () {
   sfx.wake();
   sfx.setAsmr(PRO.asmrOn);
   this.classList.toggle('on', PRO.asmrOn);
-  showToast(PRO.asmrOn ? '贴耳立体声 ASMR 已开启（戴耳机效果最佳）' : '已切换标准音效');
+  showToast(PRO.asmrOn ? t('asmr.toastOn') : t('asmr.toastOff'));
 };
 
 // DIY 淋蜡工坊绑定
@@ -4222,7 +4253,8 @@ function syncDiyDrawerUi() {
       b.classList.toggle('on', b.dataset.val === val);
     }
   }
-  const layerTxt = ['1 层薄脆', '2 层标准', '3 层厚壳'][(PRO.diy.waxLayers || 2) - 1] || '2 层标准';
+  const layerN = PRO.diy.waxLayers >= 1 && PRO.diy.waxLayers <= 3 ? PRO.diy.waxLayers : 2;
+  const layerTxt = t('diy.layerName.' + layerN);
   document.getElementById('diyLayerVal').textContent = layerTxt;
   const pct = Math.round((Number(PRO.diy.waxClear) || 0) * 100);
   document.getElementById('diyClearSlider').value = pct;
@@ -4245,16 +4277,15 @@ function openDiyStudio() {
   syncDiyToyConfig();
   if (!playing) {
     loadToy('diy');
-    document.getElementById('toyTitle').textContent = 'DIY 定制脆皮';
     document.body.classList.add('playing');
     playing = true;
     resize();
     homeCam();
   } else if (toyName !== 'diy') {
     loadToy('diy');
-    document.getElementById('toyTitle').textContent = 'DIY 定制脆皮';
     homeCam();
   }
+  updateToyTitle();
   syncDiyDrawerUi();
   diyDrawer.classList.add('open');
   document.getElementById('btnDiy').classList.add('on');
@@ -4266,10 +4297,11 @@ function closeDiyStudio() {
   document.getElementById('btnDiy').classList.remove('on');
   if (playing) homeCam();
 }
-document.getElementById('openDiyHome').onclick = openDiyStudio;
+document.getElementById('openDiyHome').onclick = () => account.start('diy', openDiyStudio);
 document.getElementById('btnDiy').onclick = () => {
   if (diyDrawer.classList.contains('open')) closeDiyStudio();
-  else openDiyStudio();
+  else if (toyName === 'diy') openDiyStudio();
+  else account.start('diy', openDiyStudio);
 };
 document.getElementById('diyClose').onclick = closeDiyStudio;
 
@@ -4297,9 +4329,10 @@ document.getElementById('diyDipBtn').onclick = () => {
   loadToy('diy');
   PRO.dipAnim = 1.0;
   sfx.dip();
-  showToast(`已蘸热蜡锅：${PRO.diy.waxLayers} 层脆皮定型完成`);
+  showToast(t('diy.dipToast', { n: PRO.diy.waxLayers }));
 };
 document.getElementById('diyChillPlay').onclick = () => {
+  account.reset('diy');
   syncDiyToyConfig();
   loadToy('diy');
   setTempMode('chilled', true);
@@ -4318,22 +4351,31 @@ const recorder = createRecorder({
     recPill.classList.toggle('on', !!st.active);
     if (st.elapsed) recTime.textContent = st.elapsed;
     if (st.error) showToast(st.error, 3200);
-    if (st.saving) showToast('正在封装 ASMR 视频...');
+    if (st.saving) showToast(t('rec.saving'));
     if (st.saved) {
-      if (st.saved.cancelled) showToast('已取消分享');
-      else if (st.saved.shared) showToast('已呼出系统分享，可直接保存到相册');
-      else showToast('视频已保存：' + st.saved.filename, 2600);
+      if (st.saved.cancelled) showToast(t('rec.cancelled'));
+      else if (st.saved.shared) showToast(t('rec.shared'));
+      else showToast(t('rec.saved', { filename: st.saved.filename }), 2600);
     }
   }
 });
 recBtn.onclick = () => { sfx.wake(); recorder.toggle(); };
 recPill.onclick = () => recorder.stop();
 
+window.addEventListener('nie:localechange', () => {
+  updateTempUi();
+  syncDiyDrawerUi();
+  updateCrackHud();
+  updateToyTitle();
+  const trayLbl = document.getElementById('btnTrayLabel');
+  if (trayLbl) trayLbl.textContent = t('tray.' + PRO.trayKind);
+});
+
 makeThumbs();
 requestAnimationFrame(frame);
 window.__loaded = true;
 
-window.__nie = { PRO, setTempMode, setTray, openDiyStudio, peelWaxAt, detachShard, shDet, SO, NSO, FIZZ, get volScale() { return volScale; }, stain, knead, colDir, camera, controls, press, q, pos, vel, fingers, get activity() { return activity; }, N, substep, volumeAndGrad, get V0() { return V0; }, loadToy, advance, sfx, waxSt, WAX, shell, YOLK, SL, MCG, sp, sv, slimeStep, slimeSurface, slimeMesh, bondJ, get pairN() { return pairN; } };
+// Toy creation stays private to the authorized entry points.
 </script>
 </body>
 </html>
