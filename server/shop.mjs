@@ -132,7 +132,7 @@ export function initShop(store, catalog, now = Date.now()) {
       name: 'Ultimate Collection',
       description: 'Permanent unlock for every current squishy toy and DIY Wax-Dip Studio.',
       toyIds: allToys,
-      amountCents: 999,
+      amountCents: 1999,
       sortOrder: 1,
     },
     {
@@ -148,7 +148,7 @@ export function initShop(store, catalog, now = Date.now()) {
       name: 'Food Collection',
       description: '12 crispy food & bakery squishies.',
       toyIds: BUNDLE_TOYS.food.filter(id => allToys.includes(id)),
-      amountCents: 499,
+      amountCents: 999,
       sortOrder: 3,
     },
     {
@@ -156,7 +156,7 @@ export function initShop(store, catalog, now = Date.now()) {
       name: 'Fruit Collection',
       description: '6 bursting fruit squishies.',
       toyIds: BUNDLE_TOYS.fruit.filter(id => allToys.includes(id)),
-      amountCents: 399,
+      amountCents: 499,
       sortOrder: 4,
     },
   ];
@@ -176,7 +176,7 @@ export function initShop(store, catalog, now = Date.now()) {
         label,
         `Permanent single unlock for ${label}.`,
         JSON.stringify([toyId]),
-        199,
+        99,
         idx++,
         now
       );

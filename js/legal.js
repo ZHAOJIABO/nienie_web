@@ -18,14 +18,20 @@ const PRICING_PLANS = [
     desc: 'Play standard browser 3D ASMR squishy toys directly with no payment required.',
   },
   {
+    name: 'Single Squishy Unlock',
+    price: '$0.99 USD',
+    cycle: 'One-time purchase · Per toy · No auto-renewal',
+    desc: 'Permanently unlock any individual squishy toy on your account.',
+  },
+  {
     name: 'Fruit Collection',
-    price: '$3.99 USD',
+    price: '$4.99 USD',
     cycle: 'One-time purchase · No auto-renewal',
     desc: 'Permanent unlock for 6 fruit squishies (White Peach, Mango, Watermelon, Strawberry, Apple Slice, Citrus Slice).',
   },
   {
     name: 'Food Collection',
-    price: '$4.99 USD',
+    price: '$9.99 USD',
     cycle: 'One-time purchase · No auto-renewal',
     desc: 'Permanent unlock for 12 food & dessert squishies (Sweet Potato, Pineapple Bun, Burger, Fries, Donut, Egg, Cake, and more).',
   },
@@ -37,7 +43,7 @@ const PRICING_PLANS = [
   },
   {
     name: 'Ultimate Collection',
-    price: '$9.99 USD',
+    price: '$19.99 USD',
     cycle: 'One-time purchase · Best value · No auto-renewal',
     desc: 'Permanent unlock for every current squishy toy (all 32 toys) plus DIY Wax-Dip Studio on your account.',
     featured: true,

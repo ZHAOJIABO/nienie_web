@@ -108,6 +108,7 @@ async function cmdCheck(client, storeId) {
 async function cmdSyncProducts(client, storeId, flags) {
   const dbPath = resolve(String(flags.db || DEFAULT_DB));
   const includeSingles = Boolean(flags.all);
+  const updateExisting = Boolean(flags.update);
   const successUrl = String(flags['success-url'] || process.env.WAFFO_SUCCESS_URL || '').trim();
   if (successUrl && !/^https:\/\//i.test(successUrl)) {
     throw new Error('success-url must start with https://');
@@ -127,17 +128,40 @@ async function cmdSyncProducts(client, storeId, flags) {
 
     const mapping = {};
     let createdCount = 0;
+    let updatedCount = 0;
     let skippedCount = 0;
 
     for (const row of targets) {
+      const amount = centsToDisplayAmount(Number(row.amount_cents));
       if (row.pancake_product_id) {
         mapping[row.sku] = row.pancake_product_id;
-        skippedCount++;
-        console.log(`  [skip] ${row.sku} already mapped -> ${row.pancake_product_id}`);
+        if (updateExisting) {
+          await client.onetimeProducts.update({
+            id: row.pancake_product_id,
+            name: `Crispy Squishy — ${row.name}`,
+            description: row.description || `Permanent unlock for ${row.name}.`,
+            prices: {
+              [row.currency || 'USD']: {
+                amount,
+                taxCategory: TaxCategory.DigitalGoods,
+              },
+            },
+            ...(successUrl ? { successUrl } : {}),
+            metadata: {
+              app: 'crispy-squishy-pro',
+              sku: row.sku,
+              kind: row.kind,
+            },
+          });
+          updatedCount++;
+          console.log(`  [updated] ${row.sku} ($${amount}) -> ${row.pancake_product_id}`);
+        } else {
+          skippedCount++;
+          console.log(`  [skip] ${row.sku} already mapped -> ${row.pancake_product_id}`);
+        }
         continue;
       }
 
-      const amount = centsToDisplayAmount(Number(row.amount_cents));
       const { product } = await client.onetimeProducts.create(
         {
           storeId,
@@ -168,7 +192,7 @@ async function cmdSyncProducts(client, storeId, flags) {
     }
 
     console.log('');
-    console.log(`Done: ${createdCount} created, ${skippedCount} already mapped (DB: ${dbPath}).`);
+    console.log(`Done: ${createdCount} created, ${updatedCount} updated, ${skippedCount} skipped (DB: ${dbPath}).`);
     console.log('Products stay INACTIVE in local shop until you toggle them in /admin/.');
     console.log('Optional WAFFO_PRODUCT_MAP env value:');
     console.log(`WAFFO_PRODUCT_MAP='${JSON.stringify(mapping)}'`);
