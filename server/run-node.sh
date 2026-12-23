@@ -33,4 +33,8 @@ if [ -z "$NODE_BIN" ]; then
   exit 1
 fi
 
+ENV_ARGS=""
+if [ -f .env ]; then
+  exec "$NODE_BIN" --disable-warning=ExperimentalWarning --env-file-if-exists=.env "$@"
+fi
 exec "$NODE_BIN" --disable-warning=ExperimentalWarning "$@"

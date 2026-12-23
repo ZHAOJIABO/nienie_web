@@ -7,7 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#fbe3f1">
 <meta name="description" content="A 3D ASMR squishy toy — crack, peel and crush crispy wax shells with realistic sound.">
-<title>Crispy Squishy Pro · 3D ASMR Stress Relief</title>
+<title>Crispy Squishy · 3D ASMR Stress Relief</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 <style>
   :root { --ink:#5b4660; --pill:rgba(255,255,255,.62); --line:rgba(255,255,255,.9); --accent:#ff8fab; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
@@ -100,6 +103,7 @@
 </style>
 <link rel="stylesheet" href="css/pro.css">
 <link rel="stylesheet" href="css/account.css">
+<link rel="stylesheet" href="css/legal.css">
 </head>
 <body>
 <canvas id="stage"></canvas>
@@ -171,7 +175,7 @@
     <svg class="ico" viewBox="0 0 24 24"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2" y="13" width="4" height="7" rx="2"/><rect x="18" y="13" width="4" height="7" rx="2"/></svg>
     <span data-i18n="rail.asmr">ASMR</span>
   </button>
-  <button id="btnDiy" title="DIY Wax Studio" data-i18n-title="diy.title">
+  <button id="btnDiy" title="DIY Wax Studio" data-i18n-title="diy.title" hidden>
     <svg class="ico" viewBox="0 0 24 24"><path d="M12 3l2.2 4.8L19 10l-4.8 2.2L12 17l-2.2-4.8L5 10l4.8-2.2L12 3z"/><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/></svg>
     <span data-i18n="rail.diy">Wax</span>
   </button>
@@ -266,7 +270,7 @@
   </div>
 </div>
 <div id="home">
-  <h1 data-i18n="app.name">Crispy Squishy Pro</h1>
+  <h1 data-i18n="app.name">Crispy Squishy</h1>
   <button id="openDiyHome" class="hero-diy">
     <div class="hero-diy-info">
       <h3 data-i18n="home.heroTitle">DIY Wax-Dip Studio</h3>
@@ -351,7 +355,11 @@
       (e.message || (zh ? '请检查网络（需要从 CDN 加载 three.js）' : 'Check your connection (three.js loads from a CDN)'));
   });
 </script>
-<script src="sounds.js"></script>
+<script src="js/sounds-loader.js"></script>
+<script type="module">
+import { mountLegal } from './js/legal.js';
+mountLegal(fetch('/api/legal', { cache: 'no-store' }).then(r => (r.ok ? r.json() : {})).catch(() => ({})));
+</script>
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -1288,15 +1296,35 @@ const sfx = (() => {
   }
   // ── 录音素材（sounds.js，AI 生成的真实音效）：每段录音里标好了一下一下的“响”，要出声时随机挑一下来放，
   //    音高随机变一点，所以不会听出是同一段在重复。素材没加载到（或还没解码完）时，仍然用下面合成的声音顶上。
-  const SND = window.NIE_SOUNDS; let bufs = {}, kit = 'wax', lastGrain = 0, fizzGain = null, lastBounceSfx = 0;
-  function loadSamples() {
-    bufs = {}; fizzGain = null; waxOut = null; fizzOut = null;
-    if (!SND) return;
+  const SND = window.NIE_SOUNDS; let bufs = {}, loading = {}, kit = 'wax', lastGrain = 0, fizzGain = null, lastBounceSfx = 0;
+  const KIT_SOUNDS = {
+    wax: ['crack1', 'crack2', 'shatter', 'squish'],
+    soap: ['soap', 'squish'],
+    beads: ['pop', 'squish'],
+    slime: ['slime', 'squish'],
+    fizz: ['fizz', 'crack1', 'crack2', 'shatter', 'squish'],
+  };
+  function ensureSample(name) {
+    if (!SND || !ctx || !SND.meta[name] || bufs[name] || loading[name]) return;
     const c = ctx, mine = bufs;
-    for (const n in SND.meta) SND.load(n).then(ab => new Promise((res, rej) => { const p = c.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(() => {}); }))
-      .then(b => { if (ctx === c) mine[n] = b; }).catch(() => {});
+    loading[name] = true;
+    SND.load(name)
+      .then(ab => new Promise((res, rej) => { const p = c.decodeAudioData(ab, res, rej); if (p && p.catch) p.catch(() => {}); }))
+      .then(b => { if (ctx === c) mine[nOr(name)] = b; })
+      .catch(() => {})
+      .finally(() => { if (ctx === c) delete loading[name]; });
+  }
+  function nOr(n) { return n; }
+  function loadSamplesForKit(k = kit) {
+    if (!SND || !ctx) return;
+    for (const n of (KIT_SOUNDS[k] || KIT_SOUNDS.wax)) ensureSample(n);
+  }
+  function loadSamples() {
+    bufs = {}; loading = {}; fizzGain = null; waxOut = null; fizzOut = null;
+    loadSamplesForKit(kit);
   }
   function grain(name, vol, maxDur = 0.4, delay = 0, pitch = 0, fixed = 0, glide = 1, out = null, pan = 0) {
+    if (!bufs[name]) ensureSample(name);
     const b = bufs[name]; if (!b || !on || !ctx) return false;
     const m = SND.meta[name].on, sg = m[(Math.random() * m.length) | 0], r = pitch || 0.85 + Math.random() * 0.4, d = fixed || Math.min(sg[1], maxDur), t = ctx.currentTime + delay, v = vol / Math.max(0.06, sg[2]);
     const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b;
@@ -1501,9 +1529,10 @@ const sfx = (() => {
       });
     },
     get cracks() { return cracks; },
-    set kit(v) { kit = v; }, get samples() { return Object.keys(bufs); },
+    set kit(v) { kit = v; loadSamplesForKit(v); }, get samples() { return Object.keys(bufs); },
     fizzOpen() {
-      if (!on || !ctx || !bufs.fizz) return;
+      if (!on || !ctx) return;
+      if (!bufs.fizz) { ensureSample('fizz'); return; }
       const t = ctx.currentTime; if (t - lastOpen < 0.2) return; lastOpen = t;
       if (!fizzOut) { fizzOut = fizzGain = ctx.createGain(); fizzOut.connect(masterIn); }
       fizzOut.gain.value = 1;
@@ -4012,7 +4041,7 @@ syncDiyToyConfig();
 
 function loadToy(name) {
   const toy = TOYS[name]; toyName = name;
-  sfx.kit = toy.soap ? 'soap' : toy.beads ? 'beads' : 'wax';
+  sfx.kit = toy.soap ? 'soap' : toy.beads ? 'beads' : toy.fluid ? 'slime' : toy.fizz ? 'fizz' : 'wax';
   for (const f of fingers) scene.remove(f.mesh);
   fingers.length = 0; touches.clear(); controls.enabled = true;
   bear.visible = !toy.fluid; slimeMesh.visible = !!toy.fluid || !!toy.yolk;
@@ -4039,13 +4068,24 @@ function loadToy(name) {
 // 缩略图一张要算一秒左右（要建一遍蜡壳），捏捏多了以后不能再一口气全算完才显示页面：
 // 页面先出来，缩略图在首页上一张一张补；算好的存在浏览器里，下次打开直接用。
 const THUMB_KEY = 'nie-thumbs-' + (document.querySelector('script[type="module"]')?.textContent.length || 0);     // 代码一改，旧缩略图就作废
+const STATIC_THUMBS = new Set([
+  'sweetpotato', 'pineapple', 'peach', 'crisp', 'layer', 'burger', 'fries', 'donut', 'carrot', 'hotdog',
+  'bread', 'ice', 'egg', 'mango', 'choco', 'melon', 'berry', 'apple', 'citrus', 'malt',
+  'bead', 'pearl', 'brick', 'butter', 'fizz', 'fizzO', 'fizzC', 'fizzL', 'soap', 'cake', 'cat', 'slime',
+]);
 function makeThumbs() {
   let cache = {};
   try { cache = JSON.parse(localStorage.getItem(THUMB_KEY) || '{}'); } catch (e) {}
   const todo = [];
   for (const el of document.querySelectorAll('.card[data-toy]')) {
-    const u = cache[el.dataset.toy];
-    if (u) el.querySelector('.thumb').style.backgroundImage = `url(${u})`; else todo.push(el);
+    const id = el.dataset.toy;
+    const thumb = el.querySelector('.thumb');
+    if (STATIC_THUMBS.has(id)) {
+      thumb.style.backgroundImage = `url(assets/thumbs/${id}.webp)`;
+      continue;
+    }
+    const u = cache[id];
+    if (u) thumb.style.backgroundImage = `url(${u})`; else todo.push(el);
   }
   if (!todo.length) return;
   const tc = document.createElement('canvas'); tc.width = tc.height = 420; const g = tc.getContext('2d');
@@ -4135,6 +4175,8 @@ function hintDom() {
 }
 controls.addEventListener('start', () => { if (playing) hintDone('rot'); });
 function updateToyTitle() {
+  const diyBtn = document.getElementById('btnDiy');
+  if (diyBtn) diyBtn.hidden = !(playing && toyName === 'diy');
   const el = document.getElementById('toyTitle');
   if (!el) return;
   if (!playing) {

@@ -230,6 +230,10 @@ header {
   50% { box-shadow: 0 4px 22px rgba(217, 38, 77, 0.5); }
 }
 
+#rightRail button[hidden] {
+  display: none;
+}
+
 body:not(.playing) :is(#rightRail, #diyDrawer, #frostOverlay, #recPill),
 body.clean :is(#rightRail, #diyDrawer) {
   display: none !important;

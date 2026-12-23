@@ -9,9 +9,9 @@ const STORAGE_KEY = 'nie-locale';
 
 const DICTS = {
   en: {
-    'meta.title': 'Crispy Squishy Pro · 3D ASMR Stress Relief',
+    'meta.title': 'Crispy Squishy · 3D ASMR Stress Relief',
     'meta.description': 'A 3D ASMR squishy toy — crack, peel and crush crispy wax shells with realistic sound.',
-    'app.name': 'Crispy Squishy Pro',
+    'app.name': 'Crispy Squishy',
     'app.defaultToyTitle': 'Digital Squishies',
     'nav.back': 'All Squishies',
     'nav.showControls': 'Show controls',
@@ -153,9 +153,9 @@ const DICTS = {
   },
 
   zh: {
-    'meta.title': '脆皮捏捏 Pro · 3D ASMR 解压',
+    'meta.title': '脆皮捏捏 · 3D ASMR 解压',
     'meta.description': '3D ASMR 脆皮捏捏：按压、剥壳、捏碎会真正脱落的蜡壳，配上立体声解压音效。',
-    'app.name': '脆皮捏捏 Pro',
+    'app.name': '脆皮捏捏',
     'app.defaultToyTitle': '电子捏捏',
     'nav.back': '全部捏捏',
     'nav.showControls': '显示按钮',

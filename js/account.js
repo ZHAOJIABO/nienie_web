@@ -9,6 +9,18 @@ const messages = {
     network: 'Can’t connect to the game server. Please retry.', denied: 'This toy is locked for your account.',
     failed: 'Couldn’t save this play.', invalid: 'Check your username and password.', taken: 'That username is already taken.',
     limit: 'Too many attempts. Try again later.', language: 'Language', checking: 'Checking access…',
+    shop: 'Collections & Shop (Sandbox)', shopEmpty: 'All squishies are currently free to play. Paid packs are not yet enabled.',
+    shopLogin: 'Sign in to preview packs or run a sandbox test checkout.', shopBuy: 'Test Checkout', shopOwned: 'Owned',
+    shopUnavailable: 'Payment sandbox is not configured yet.', shopOrders: 'Recent orders',
+    shopSandboxNote: 'Sandbox mode only — live billing is disabled.',
+    shopSync: 'Sync sandbox payment', shopSynced: 'Payment confirmed! Entitlement unlocked.', shopStillPending: 'Order is still pending in sandbox.',
+    unlockTitle: 'Unlock Squishy', unlockSubtitle: 'One-time purchase · permanent access, no recurring subscription.',
+    unlockChoosePack: 'Choose a pack that includes this squishy:', unlockRecommended: 'Best match',
+    unlockItemsCount: '{n} squishies', unlockAction: 'Unlock {price}', unlockBuyCta: 'Unlock now',
+    unlockSignInPrompt: 'Sign in or create an account to save this unlock permanently.',
+    unlockNoPack: 'This squishy is not yet available in any active pack.',
+    unlockReadyTitle: 'Unlocked!', unlockReadyDesc: 'This squishy is already unlocked on your account.',
+    unlockPlayNow: 'Play now', unlockAllPacks: 'View all packs',
   },
   zh: {
     account: '我的收藏馆', guest: '游客', close: '关闭', login: '登录', register: '创建账号', logout: '退出登录',
@@ -17,6 +29,18 @@ const messages = {
     available: '可玩', locked: '未解锁', diy: 'DIY 工坊', loading: '加载中…', retry: '重试',
     network: '无法连接游戏服务器，请重试。', denied: '当前账号尚未解锁这只玩具。', failed: '本次记录保存失败。',
     invalid: '请检查用户名和密码。', taken: '该用户名已被使用。', limit: '尝试次数过多，请稍后再试。', language: '语言', checking: '正在检查权限…',
+    shop: '收藏礼包（沙盒预览）', shopEmpty: '当前所有捏捏均免费开放，付费礼包尚未上架。',
+    shopLogin: '登录后可查看已购权益或体验沙盒结账。', shopBuy: '沙盒测试购买', shopOwned: '已拥有',
+    shopUnavailable: '支付沙盒尚未配置，当前仅预览。', shopOrders: '订单记录',
+    shopSandboxNote: '仅沙盒测试模式，未开启真实收款。',
+    shopSync: '刷新沙盒支付状态', shopSynced: '支付已确认！永久权益已解锁。', shopStillPending: '订单在沙盒中仍为待支付状态。',
+    unlockTitle: '解锁这只捏捏', unlockSubtitle: '一次性买断 · 永久解锁，无自动续费。',
+    unlockChoosePack: '选择包含此捏捏的礼包即可立即解锁：', unlockRecommended: '推荐',
+    unlockItemsCount: '含 {n} 款捏捏', unlockAction: '{price} 解锁', unlockBuyCta: '立即解锁',
+    unlockSignInPrompt: '登录或创建账号后即可购买，永久保存你的已购权益。',
+    unlockNoPack: '这只捏捏暂未上架对应礼包，敬请期待。',
+    unlockReadyTitle: '已解锁！', unlockReadyDesc: '当前账号已拥有这只捏捏，可以直接开始玩。',
+    unlockPlayNow: '立刻去捏', unlockAllPacks: '查看全部礼包',
   },
 };
 let copy = messages[locale] || messages.en;
@@ -24,7 +48,7 @@ let copy = messages[locale] || messages.en;
 async function api(path, body) {
   const response = await fetch(`/api/${path}`, {
     cache: 'no-store', signal: AbortSignal.timeout(12000),
-    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: path === 'play' }),
+    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: path === 'play' || path === 'activity' }),
   });
   if (!response.ok) throw Object.assign(new Error(path), { status: response.status });
   return response.json();
@@ -67,21 +91,136 @@ export function createAccount(toast) {
   status.setAttribute('role', 'status');
   dialog.append(head, status, content);
   document.body.append(dialog);
-  dialog.onclose = () => content.replaceChildren();
+  let unlockContext = null;
+  dialog.onclose = () => {
+    unlockContext = null;
+    title.textContent = copy.account;
+    content.replaceChildren();
+  };
 
-  let profile, refreshing, busy = false, saving = Promise.resolve();
+  let profile, shopState, refreshing, busy = false, saving = Promise.resolve();
+  function toyLabel(id) {
+    if (id === 'diy') return copy.diy;
+    const card = toys.get(id);
+    return card?.querySelector('b')?.textContent?.trim() || card?.dataset.name || id;
+  }
+  function toyThumbEl(id, currentId = null, cls = 'pack-thumb') {
+    const label = toyLabel(id);
+    const isCurrent = currentId && id === currentId;
+    if (id === 'diy') {
+      const badge = element('span', 'DIY', `${cls === 'unlock-thumb' ? 'unlock-icon' : 'pack-thumb-diy'}${isCurrent ? ' current' : ''}`);
+      badge.title = label;
+      return badge;
+    }
+    const img = document.createElement('img');
+    img.src = `/assets/thumbs/${id}.webp`;
+    img.alt = label;
+    img.title = label;
+    img.loading = 'lazy';
+    img.className = `${cls}${isCurrent ? ' current' : ''}`;
+    return img;
+  }
+  function renderThumbGrid(toyIds, currentId = null) {
+    const wrap = element('div', '', 'pack-thumbs');
+    const ordered = currentId && toyIds.includes(currentId)
+      ? [currentId, ...toyIds.filter(id => id !== currentId)]
+      : toyIds;
+    for (const id of ordered) {
+      wrap.append(toyThumbEl(id, currentId));
+    }
+    return wrap;
+  }
+  function lockSvg() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2.1');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    rect.setAttribute('x', '5');
+    rect.setAttribute('y', '11');
+    rect.setAttribute('width', '14');
+    rect.setAttribute('height', '10');
+    rect.setAttribute('rx', '2.5');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M8 11V8a4 4 0 0 1 8 0v3');
+    svg.append(rect, path);
+    return svg;
+  }
   function update(me) {
     profile = me;
     for (const [id, card] of toys) {
-      card.classList.toggle('locked-toy', !me.allowed.includes(id));
-      if (card.classList.contains('locked-toy')) card.dataset.locked = copy.locked;
-      else delete card.dataset.locked;
+      if (!card) continue;
+      const locked = !me.allowed.includes(id);
+      card.classList.toggle('locked-toy', locked);
+      if (locked) {
+        card.setAttribute('aria-label', `${toyLabel(id)} (${copy.locked})`);
+      } else {
+        card.removeAttribute('aria-label');
+      }
+      delete card.dataset.locked;
     }
     open.textContent = me.username || copy.account;
   }
   function refresh() {
     if (!refreshing) refreshing = saving.then(() => api('me')).then(update).finally(() => { refreshing = null; });
     return refreshing;
+  }
+  async function refreshShop() {
+    try { shopState = await api('shop'); } catch { shopState = null; }
+    return shopState;
+  }
+  function formatUsd(cents) {
+    return `$${(Number(cents || 0) / 100).toFixed(2)}`;
+  }
+  async function syncSandboxOrders(silent = false) {
+    if (!profile?.username) return;
+    try {
+      const res = await api('shop/sync', {});
+      if (res.me) update(res.me);
+      if (res.shop) shopState = res.shop;
+      if (dialog.open) {
+        if (unlockContext) renderUnlock();
+        else overview();
+      }
+      if (!silent) {
+        status.textContent = res.synced > 0 ? copy.shopSynced : copy.shopStillPending;
+      } else if (res.synced > 0) {
+        toast(copy.shopSynced);
+      }
+    } catch {
+      if (!silent) status.textContent = copy.network;
+    }
+  }
+  async function startSandboxCheckout(sku) {
+    if (busy) return;
+    if (!profile?.username) {
+      authForm('login');
+      return;
+    }
+    busy = true;
+    status.textContent = copy.loading;
+    try {
+      const res = await api('shop/checkout', { sku, requestId: playUUID() });
+      status.textContent = '';
+      if (res.checkoutUrl && /^https?:\/\//i.test(res.checkoutUrl)) {
+        window.location.href = res.checkoutUrl;
+        return;
+      }
+      toast(copy.shopSandboxNote);
+      await refreshShop();
+      if (dialog.open) {
+        if (unlockContext) renderUnlock();
+        else overview();
+      }
+    } catch (e) {
+      status.textContent = e.status === 503 ? copy.shopUnavailable : e.status === 401 ? copy.shopLogin : copy.network;
+    } finally {
+      busy = false;
+    }
   }
   function action(label, handler, cls) {
     const b = element('button', label, cls);
@@ -96,14 +235,121 @@ export function createAccount(toast) {
     status.textContent = copy.loading;
     try {
       update(await api(path, data));
+      await refreshShop();
       status.textContent = '';
-      if (dialog.open) overview();
+      if (dialog.open) {
+        if (unlockContext) renderUnlock();
+        else overview();
+      }
     } catch (e) {
       status.textContent = e.status === 429 ? copy.limit : e.status === 409 ? copy.taken :
         [400, 401, 422].includes(e.status) ? copy.invalid : copy.network;
     } finally {
       content.inert = false;
       busy = false;
+    }
+  }
+  function renderUnlock() {
+    if (!unlockContext) return overview();
+    const { toyId, enter } = unlockContext;
+    const toyName = toyLabel(toyId);
+    const unlocked = !!profile?.allowed?.includes(toyId);
+    title.textContent = unlocked ? copy.unlockReadyTitle : copy.unlockTitle;
+    content.replaceChildren();
+
+    const hero = element('div', '', 'unlock-hero');
+    if (toyId === 'diy') {
+      const icon = element('div', '', 'unlock-icon');
+      icon.append(lockSvg());
+      hero.append(icon);
+    } else {
+      hero.append(toyThumbEl(toyId, null, 'unlock-thumb'));
+    }
+    const heroText = element('div');
+    heroText.append(
+      element('strong', toyName),
+      element('small', unlocked ? copy.unlockReadyDesc : copy.unlockSubtitle),
+    );
+    hero.append(heroText);
+    content.append(hero);
+
+    if (unlocked) {
+      const actions = element('div', '', 'unlock-actions');
+      actions.append(action(copy.unlockPlayNow, () => {
+        const nextEnter = enter;
+        dialog.close();
+        if (nextEnter) {
+          reset(toyId);
+          nextEnter();
+        }
+      }, 'primary'));
+      content.append(actions);
+      return;
+    }
+
+    const activeProducts = (shopState?.products || []).filter(p => p.active);
+    const matching = activeProducts
+      .filter(p => Array.isArray(p.toyIds) && p.toyIds.includes(toyId))
+      .sort((a, b) => a.amountCents - b.amountCents || a.toyIds.length - b.toyIds.length);
+
+    if (!profile?.username) {
+      content.append(element('p', copy.unlockSignInPrompt));
+      const authBtns = element('div', '', 'unlock-actions');
+      authBtns.append(
+        action(copy.login, () => authForm('login'), 'primary'),
+        action(copy.register, () => authForm('register')),
+      );
+      content.append(authBtns);
+    }
+
+    if (!matching.length) {
+      content.append(element('p', copy.unlockNoPack));
+      return;
+    }
+
+    content.append(element('p', copy.unlockChoosePack));
+    matching.forEach((p, idx) => {
+      const card = element('div', '', idx === 0 ? 'pack-card featured' : 'pack-card');
+      const top = element('div', '', 'pack-top');
+      const info = element('div', '', 'pack-info');
+      const headRow = element('div', '', 'pack-title');
+      headRow.append(element('span', p.name));
+      if (idx === 0) headRow.append(element('span', copy.unlockRecommended, 'pack-tag'));
+      const countText = copy.unlockItemsCount.replace('{n}', String(p.toyIds.length));
+      info.append(headRow, element('small', `${formatUsd(p.amountCents)} · ${countText}`));
+      if (p.owned) {
+        top.append(info, element('strong', copy.shopOwned));
+      } else {
+        const label = copy.unlockAction.replace('{price}', formatUsd(p.amountCents));
+        const btn = action(label, () => startSandboxCheckout(p.sku), 'primary');
+        if (!shopState?.checkoutEnabled) btn.disabled = true;
+        top.append(info, btn);
+      }
+      card.append(top);
+      if (Array.isArray(p.toyIds) && p.toyIds.length) {
+        card.append(renderThumbGrid(p.toyIds, toyId));
+      }
+      content.append(card);
+    });
+
+    if (shopState?.mode === 'sandbox') {
+      content.append(element('p', copy.shopSandboxNote, 'unlock-foot'));
+    }
+  }
+  async function openUnlockDialog(toyId, enter) {
+    if (busy || dialog.open) return;
+    unlockContext = { toyId, enter };
+    title.textContent = copy.unlockTitle;
+    dialog.showModal();
+    status.textContent = copy.loading;
+    content.replaceChildren();
+    try {
+      await Promise.all([refresh(), refreshShop()]);
+      if (dialog.open) renderUnlock();
+      status.textContent = '';
+    } catch {
+      status.textContent = copy.network;
+      content.replaceChildren(action(copy.retry, () => openUnlockDialog(toyId, enter)));
     }
   }
   function authForm(path) {
@@ -137,6 +383,8 @@ export function createAccount(toast) {
     user.focus();
   }
   function overview() {
+    unlockContext = null;
+    title.textContent = copy.account;
     const { username, history, allowed } = profile;
     const row = element('div', '', 'account-row');
     const library = element('details');
@@ -161,14 +409,61 @@ export function createAccount(toast) {
       item.append(detail, element('strong', `×${count}`));
       content.append(item);
     }
+
+    if (shopState) {
+      const activeProducts = (shopState.products || []).filter(p => p.active);
+      const orders = shopState.orders || [];
+      if (activeProducts.length || orders.length) {
+        content.append(element('h3', copy.shop));
+        content.append(element('p', copy.shopSandboxNote));
+        if (!username && activeProducts.length) content.append(element('p', copy.shopLogin));
+        for (const p of activeProducts) {
+          const card = element('div', '', 'pack-card');
+          const top = element('div', '', 'pack-top');
+          const info = element('div', '', 'pack-info');
+          const headRow = element('div', '', 'pack-title');
+          headRow.append(element('span', p.name));
+          const countText = copy.unlockItemsCount.replace('{n}', String(p.toyIds.length));
+          info.append(headRow, element('small', `${formatUsd(p.amountCents)} · ${countText}`));
+          if (p.owned) {
+            top.append(info, element('strong', copy.shopOwned));
+          } else {
+            const btn = action(copy.shopBuy, () => startSandboxCheckout(p.sku), 'primary');
+            if (!shopState.checkoutEnabled) btn.disabled = true;
+            top.append(info, btn);
+          }
+          card.append(top);
+          if (Array.isArray(p.toyIds) && p.toyIds.length) {
+            card.append(renderThumbGrid(p.toyIds));
+          }
+          content.append(card);
+        }
+        if (orders.length) {
+          content.append(element('h3', copy.shopOrders));
+          if (shopState.mode === 'sandbox' && orders.some(o => o.status === 'pending')) {
+            content.append(element('div', '', 'account-row'));
+            content.lastChild.append(action(copy.shopSync, () => syncSandboxOrders(false)));
+          }
+          for (const o of orders.slice(0, 8)) {
+            const item = element('div', '', 'account-row play-entry');
+            const detail = element('div', `${o.name} (${o.status})`);
+            detail.append(element('small', format.format(new Date(o.createdAt))));
+            item.append(detail, element('strong', formatUsd(o.amountCents)));
+            content.append(item);
+          }
+        }
+      }
+    }
   }
   open.onclick = async () => {
     if (busy) return;
+    unlockContext = null;
+    title.textContent = copy.account;
     dialog.showModal();
     status.textContent = copy.loading;
     content.replaceChildren();
     try {
-      await refresh();
+      await Promise.all([refresh(), refreshShop()]);
       if (dialog.open) overview();
       status.textContent = '';
     } catch {
@@ -180,44 +475,86 @@ export function createAccount(toast) {
     copy = messages[locale] || messages.en;
     language.value = locale;
     language.setAttribute('aria-label', copy.language);
-    title.textContent = open.textContent = copy.account;
+    title.textContent = unlockContext ? copy.unlockTitle : copy.account;
+    open.textContent = profile?.username || copy.account;
     close.textContent = copy.close;
     if (profile) update(profile);
-    if (dialog.open && profile && !busy) overview();
+    if (dialog.open && profile && !busy) {
+      if (unlockContext) renderUnlock();
+      else overview();
+    }
   });
   const refreshHome = () => refresh().catch(() => toast(copy.network));
-  refreshHome();
+  refreshHome().then(async () => {
+    if (location.hash === '#shop-success' && profile?.username) {
+      history.replaceState(null, '', location.pathname + location.search);
+      await syncSandboxOrders(true);
+      open.click();
+    }
+  });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !busy && !dialog.open && !document.body.classList.contains('playing')) refreshHome();
   });
 
   // A play starts at the first actual hit, never during thumbnail generation or orbiting.
   let current, pending = false, generation = 0;
-  function reset(toyId) { current = { toyId, recorded: false }; }
+  function flushActivity(play = current) {
+    if (!play || !play.recorded || !play.playId || !play.startedAt) return;
+    if (play.visibleSince) {
+      play.activeMs += Math.max(0, Date.now() - play.visibleSince);
+      play.visibleSince = document.hidden ? 0 : Date.now();
+    }
+    const durationMs = Math.min(4 * 3600 * 1000, Math.round(play.activeMs));
+    if (durationMs < 1000 || durationMs <= (play.reportedMs || 0)) return;
+    play.reportedMs = durationMs;
+    const body = { toyId: play.toyId, playId: play.playId, durationMs };
+    api('activity', body).catch(() => {});
+  }
+  function reset(toyId) {
+    flushActivity(current);
+    current = { toyId, recorded: false, activeMs: 0, visibleSince: 0, startedAt: 0, reportedMs: 0 };
+  }
   async function start(toyId, enter) {
     if (pending || busy || dialog.open) return;
+    if (profile && !profile.allowed.includes(toyId)) {
+      openUnlockDialog(toyId, enter);
+      return;
+    }
     pending = true;
     const request = generation;
     const timer = setTimeout(() => toast(copy.checking), 500);
+    let forbidden = false;
     try {
       if (!profile || refreshing) await refresh();
       await api('access', { toyId });
       if (!profile.allowed.includes(toyId)) refreshHome();
     } catch (e) {
-      toast(e.status === 403 ? copy.denied : copy.network);
-      if (e.status === 403) refresh().catch(() => {});
-      return;
+      if (e.status === 403) {
+        forbidden = true;
+      } else {
+        toast(copy.network);
+        return;
+      }
     } finally {
       clearTimeout(timer);
       pending = false;
+    }
+    if (forbidden) {
+      openUnlockDialog(toyId, enter);
+      return;
     }
     if (dialog.open || request !== generation) return;
     reset(toyId);
     enter();
   }
   function hit(toyId) {
-    if (!current || current.toyId !== toyId || current.recorded) return;
+    if (!current || current.toyId !== toyId) return;
     const play = current;
+    if (!play.startedAt) {
+      play.startedAt = Date.now();
+      play.visibleSince = document.hidden ? 0 : Date.now();
+    }
+    if (play.recorded) return;
     play.recorded = true;
     play.playId ||= playUUID();
     const write = api('play', { toyId, playId: play.playId }).catch(e => {
@@ -226,7 +563,23 @@ export function createAccount(toast) {
     });
     saving = Promise.all([saving, write]).then(() => {});
   }
-  return { start, hit, reset, end() { generation++; current = null; } };
+  document.addEventListener('visibilitychange', () => {
+    if (!current || !current.startedAt) return;
+    if (document.hidden) {
+      if (current.visibleSince) {
+        current.activeMs += Math.max(0, Date.now() - current.visibleSince);
+        current.visibleSince = 0;
+      }
+      flushActivity(current);
+    } else if (!current.visibleSince) {
+      current.visibleSince = Date.now();
+    }
+  });
+  window.addEventListener('pagehide', () => flushActivity(current));
+  setInterval(() => {
+    if (current && current.recorded && !document.hidden) flushActivity(current);
+  }, 15000);
+  return { start, hit, reset, end() { flushActivity(current); generation++; current = null; } };
 }
 
 // crypto.randomUUID is absent on LAN HTTP during mobile testing.

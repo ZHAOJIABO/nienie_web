@@ -5,6 +5,21 @@ import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { changeRule, isAdmin, overview, rulesFor, userDetail, userList } from './admin.mjs';
+import { adminAnalytics, initAnalytics, migrateActivity, recordActivity } from './analytics.mjs';
+import { createPancake } from './pancake.mjs';
+import {
+  adminCreateProduct,
+  adminSandboxRefund,
+  adminShopOverview,
+  adminUpdateProduct,
+  createCheckoutOrder,
+  getShopPayload,
+  handleShopWebhook,
+  hasEntitlement,
+  initShop,
+  syncPendingOrdersFromSandbox,
+  userEntitlements,
+} from './shop.mjs';
 import { Store } from './db.mjs';
 import { createCatalog } from './catalog.mjs';
 import {
@@ -22,8 +37,8 @@ const MAX_BODY = 16 * 1024;
 
 // ── 静态站点白名单 ──────────────────────────────────────
 // 只允许站点运行需要的文件；后端文件、文档、wxapp、隐藏文件一律不可经 HTTP 访问。
-const STATIC_FILES = new Set(['index.html', 'sounds.js', 'admin/index.html', 'admin/admin.js', 'admin/admin.css']);
-const STATIC_DIRS = ['css/', 'js/', 'sounds/', 'docs/'];
+const STATIC_FILES = new Set(['index.html', 'favicon.ico', 'sounds.js', 'admin/index.html', 'admin/admin.js', 'admin/admin.css']);
+const STATIC_DIRS = ['css/', 'js/', 'sounds/', 'docs/', 'assets/'];
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -118,7 +133,7 @@ function sha256hex(s) {
   return createHash('sha256').update(s).digest('hex');
 }
 
-function readJsonBody(req, limit = MAX_BODY) {
+function readRawBody(req, limit = MAX_BODY) {
   return new Promise(resolvePromise => {
     const cl = req.headers['content-length'];
     if (cl && Number(cl) > limit) {
@@ -146,20 +161,25 @@ function readJsonBody(req, limit = MAX_BODY) {
     });
     req.on('end', () => {
       if (done) return;
-      let value;
-      try {
-        value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      } catch {
-        finish({ ok: false, status: 400, code: 'invalid_json' });
-        return;
-      }
-      if (!value || typeof value !== 'object' || Array.isArray(value)) {
-        finish({ ok: false, status: 400, code: 'invalid_json' });
-        return;
-      }
-      finish({ ok: true, value });
+      finish({ ok: true, buffer: Buffer.concat(chunks) });
     });
     req.on('error', () => finish({ ok: false, status: 400, code: 'invalid_request' }));
+  });
+}
+
+function readJsonBody(req, limit = MAX_BODY) {
+  return readRawBody(req, limit).then(raw => {
+    if (!raw.ok) return raw;
+    let value;
+    try {
+      value = JSON.parse(raw.buffer.toString('utf8'));
+    } catch {
+      return { ok: false, status: 400, code: 'invalid_json' };
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return { ok: false, status: 400, code: 'invalid_json' };
+    }
+    return { ok: true, value };
   });
 }
 
@@ -179,7 +199,7 @@ function isCrossOrigin(req) {
   return false;
 }
 
-export function createApp({ root, dbPath, now = () => Date.now() }) {
+export function createApp({ root, dbPath, now = () => Date.now(), env = process.env, pancake: customPancake } = {}) {
   const resolvedRoot = resolve(root);
   let realRoot = resolvedRoot;
   try {
@@ -187,20 +207,42 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
   } catch {}
   const store = new Store(dbPath);
   const baseToys = createCatalog(resolvedRoot);
+  initAnalytics(store);
+  initShop(store, baseToys(), now());
+  const pancake = customPancake || createPancake(env, { now });
 
-  // 生效顺序：该用户的单独规则 > 全局规则 > 默认开放
-  function effectiveAllowed(username, toyId) {
+  function legalConfig() {
+    return {
+      operator: String(env.LEGAL_OPERATOR || '').trim(),
+      supportEmail: String(env.SUPPORT_EMAIL || '').trim(),
+      effectiveDate: String(env.LEGAL_EFFECTIVE_DATE || '').trim(),
+      sandbox: true,
+      shopMode: pancake.mode,
+    };
+  }
+
+  // 生效顺序：该用户的单独规则 > 已购权益 > 全局规则 > 默认开放
+  function effectiveAllowed(session, toyId) {
+    const username = session && session.kind === 'user' ? session.username : null;
     if (username) {
       const r = store.getRule('user', username.toLowerCase(), toyId);
       if (r !== undefined) return r;
+      if (hasEntitlement(store, session.userId, toyId)) return true;
     }
     const g = store.getRule('global', '', toyId);
     if (g !== undefined) return g;
     return true;
   }
 
-  function allowedList(username) {
-    return baseToys().filter(rulesFor(store, username).allows);
+  function allowedList(session) {
+    const username = session && session.kind === 'user' ? session.username : null;
+    const { overrides, allows } = rulesFor(store, username);
+    const owned = session && session.kind === 'user' ? userEntitlements(store, session.userId) : new Set();
+    return baseToys().filter(id => {
+      if (overrides.has(id)) return overrides.get(id);
+      if (owned.has(id)) return true;
+      return allows(id);
+    });
   }
 
   // Fixed windows, bounded memory. Trust forwarding headers only behind a private proxy.
@@ -228,9 +270,11 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
 
   function mePayload(session) {
     const username = session && session.kind === 'user' ? session.username : null;
+    const owned = session && session.kind === 'user' ? [...userEntitlements(store, session.userId)] : [];
     return {
       username,
-      allowed: allowedList(username),
+      allowed: allowedList(session),
+      entitlements: owned,
       history: store.history(ownerKey(session)),
     };
   }
@@ -269,7 +313,10 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
   function switchToUser(req, res, user) {
     const old = currentSession(req);
     if (old) {
-      if (old.kind === 'guest') store.migratePlays(`guest:${old.id}`, `user:${user.id}`);
+      if (old.kind === 'guest') {
+        store.migratePlays(`guest:${old.id}`, `user:${user.id}`);
+        migrateActivity(store, `guest:${old.id}`, `user:${user.id}`);
+      }
       store.deleteSession(old.id);
     }
     const s = issueSession('user', user.id, user.username, req, res);
@@ -320,7 +367,7 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
       const { toyId } = body;
       if (!isValidToyId(toyId) || !baseToys().includes(toyId)) return sendError(res, 400, 'invalid_toy');
       const s = currentSession(req);
-      if (!effectiveAllowed(s ? s.username : null, toyId)) {
+      if (!effectiveAllowed(s, toyId)) {
         return sendError(res, 403, 'forbidden');
       }
       return sendJson(res, 200, { allowed: true, toyId });
@@ -331,10 +378,44 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
       if (!isValidToyId(toyId) || !baseToys().includes(toyId)) return sendError(res, 400, 'invalid_toy');
       if (!isValidUuid(playId)) return sendError(res, 400, 'invalid_play_id');
       const s = ensureSession(req, res);
-      if (!effectiveAllowed(s.username, toyId)) return sendError(res, 403, 'forbidden');
+      if (!effectiveAllowed(s, toyId)) return sendError(res, 403, 'forbidden');
       const result = store.recordPlay(ownerKey(s), playId.toLowerCase(), toyId, now());
       if (result === 'conflict') return sendError(res, 409, 'play_id_conflict');
       return sendJson(res, 200, { ...mePayload(s), recorded: result === 'recorded' });
+    }
+
+    if (pathname === '/api/activity') {
+      const { toyId, playId, durationMs } = body;
+      if (!isValidToyId(toyId) || !baseToys().includes(toyId)) return sendError(res, 400, 'invalid_toy');
+      if (!isValidUuid(playId)) return sendError(res, 400, 'invalid_play_id');
+      if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs < 0) {
+        return sendError(res, 400, 'invalid_duration');
+      }
+      const s = ensureSession(req, res);
+      if (!effectiveAllowed(s, toyId)) return sendError(res, 403, 'forbidden');
+      const result = recordActivity(store, ownerKey(s), playId.toLowerCase(), toyId, durationMs, now());
+      if (result === 'conflict') return sendError(res, 409, 'play_id_conflict');
+      if (result === 'invalid_duration') return sendError(res, 400, 'invalid_duration');
+      return sendJson(res, 200, { ok: true, status: result });
+    }
+
+    if (pathname === '/api/shop/checkout') {
+      const s = currentSession(req);
+      const result = await createCheckoutOrder(store, s, body, pancake, now());
+      if (result.error) return sendError(res, result.status, result.error);
+      return sendJson(res, result.status, result.payload);
+    }
+
+    if (pathname === '/api/shop/sync') {
+      const s = currentSession(req);
+      if (!s || s.kind !== 'user' || !s.userId) return sendError(res, 401, 'login_required');
+      const { synced } = await syncPendingOrdersFromSandbox(store, s, pancake, now());
+      return sendJson(res, 200, {
+        ok: true,
+        synced,
+        me: mePayload(s),
+        shop: getShopPayload(store, s, pancake),
+      });
     }
 
     return sendError(res, 404, 'not_found');
@@ -346,6 +427,17 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
       catch { return sendError(res,503,'unavailable'); }
       return sendJson(res, 200, {ok:true});
     }
+    if (pathname === '/api/legal' && req.method === 'GET') {
+      return sendJson(res, 200, legalConfig());
+    }
+    if (pathname === '/api/shop/webhook') {
+      if (req.method !== 'POST') return sendError(res, 405, 'method_not_allowed');
+      const raw = await readRawBody(req, 64 * 1024);
+      if (!raw.ok) return sendError(res, raw.status, raw.code);
+      const result = await handleShopWebhook(store, req.headers, raw.buffer, pancake, now());
+      if (result.error) return sendError(res, result.status, result.error);
+      return sendJson(res, result.status, result.payload);
+    }
     if (limited(req,'api',600)) return sendError(res,429,'rate_limit');
     if (pathname.startsWith('/api/admin/')) {
       if (isCrossOrigin(req)) return sendError(res,403,'cross_origin');
@@ -353,17 +445,39 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
       if (!session?.userId) return sendError(res,401,'login_required');
       if (!isAdmin(store,session)) return sendError(res,403,'forbidden');
       const path = pathname.slice('/api/admin/'.length);
-      if (path === 'rule') {
+      if (path === 'rule' || path === 'product' || path === 'product/create' || path === 'refund') {
         if (req.method !== 'POST') return sendError(res,405,'method_not_allowed');
         const parsed = await readJsonBody(req);
         if (!parsed.ok) return sendError(res,parsed.status,parsed.code);
         if (!isAdmin(store,currentSession(req))) return sendError(res,403,'forbidden');
-        const error = changeRule(store,baseToys(),session.username,parsed.value,now());
-        return error ? sendError(res,400,error) : sendJson(res,200,{ok:true});
+        if (path === 'rule') {
+          const error = changeRule(store,baseToys(),session.username,parsed.value,now());
+          return error ? sendError(res,400,error) : sendJson(res,200,{ok:true});
+        }
+        if (path === 'product') {
+          const error = adminUpdateProduct(store, baseToys(), parsed.value, now());
+          return error ? sendError(res, error === 'unknown_sku' ? 404 : 400, error) : sendJson(res, 200, { ok: true });
+        }
+        if (path === 'product/create') {
+          const resCreate = adminCreateProduct(store, baseToys(), parsed.value, now());
+          return resCreate.error ? sendError(res, resCreate.status, resCreate.error) : sendJson(res, 201, { ok: true, product: resCreate.product });
+        }
+        const error = adminSandboxRefund(store, parsed.value, now());
+        return error ? sendError(res, error === 'order_not_found' ? 404 : 400, error) : sendJson(res, 200, { ok: true });
       }
       if (req.method !== 'GET') return sendError(res,405,'method_not_allowed');
       const params = new URL(req.url,'http://localhost').searchParams;
       if (path === 'overview') return sendJson(res,200,overview(store,baseToys(),session.username,now()));
+      if (path === 'analytics') {
+        const days = Number(params.get('days') || 14);
+        if (!Number.isInteger(days) || days < 7 || days > 30) return sendError(res, 400, 'invalid_request');
+        return sendJson(res, 200, adminAnalytics(store, baseToys(), days, now()));
+      }
+      if (path === 'shop') {
+        const page = Number(params.get('page') || 1);
+        if (!Number.isInteger(page) || page < 1 || page > 1000000) return sendError(res, 400, 'invalid_request');
+        return sendJson(res, 200, adminShopOverview(store, page, pancake));
+      }
       if (path === 'users') {
         const q = params.get('q') || '';
         const page = Number(params.get('page') || 1);
@@ -381,7 +495,12 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
       const s = ensureSession(req, res);
       return sendJson(res, 200, mePayload(s));
     }
-    const postPaths = ['/api/register', '/api/login', '/api/logout', '/api/play', '/api/access'];
+    if (pathname === '/api/shop') {
+      if (req.method !== 'GET') return sendError(res, 405, 'method_not_allowed');
+      const s = currentSession(req);
+      return sendJson(res, 200, getShopPayload(store, s, pancake));
+    }
+    const postPaths = ['/api/register', '/api/login', '/api/logout', '/api/play', '/api/access', '/api/activity', '/api/shop/checkout', '/api/shop/sync'];
     if (postPaths.includes(pathname)) {
       if (req.method !== 'POST') return sendError(res, 405, 'method_not_allowed');
       if (isCrossOrigin(req)) return sendError(res, 403, 'cross_origin');
@@ -412,7 +531,12 @@ export function createApp({ root, dbPath, now = () => Date.now() }) {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'same-origin',
       'X-Frame-Options': 'SAMEORIGIN',
-      'Cache-Control': rel === 'index.html' || rel.startsWith('admin/') ? 'no-cache' : 'public, max-age=300',
+      'Cache-Control':
+        rel === 'index.html' || rel.startsWith('admin/')
+          ? 'no-cache'
+          : rel.startsWith('assets/') || rel.startsWith('sounds/')
+            ? 'public, max-age=86400'
+            : 'public, max-age=300',
     });
     if (req.method === 'HEAD') return res.end();
     const stream = createReadStream(real);

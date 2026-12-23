@@ -12,12 +12,15 @@ FROM node:24-bookworm-slim AS app
 WORKDIR /app
 RUN mkdir -p /data && chown node:node /data
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8787 SQUISHY_DB=/data/app.db
-COPY package.json index.html sounds.js LICENSE ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY index.html favicon.ico sounds.js LICENSE ./
 COPY server/ ./server/
 COPY admin/ ./admin/
 COPY css/ ./css/
 COPY js/ ./js/
 COPY sounds/ ./sounds/
+COPY assets/ ./assets/
 COPY docs/ ./docs/
 COPY deploy/sqlite.mjs ./deploy/sqlite.mjs
 USER node

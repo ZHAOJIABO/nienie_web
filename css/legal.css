@@ -1,0 +1,211 @@
+/* Legal footer & accessible policy modal — independent of Three.js so policies work even offline/CDN-blocked. */
+.legal-footer {
+  width: 100%;
+  max-width: 1040px;
+  margin: 12px auto 0;
+  padding: 20px 16px 28px;
+  border-top: 1px solid rgba(91, 70, 96, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: rgba(91, 70, 96, 0.8);
+  font-size: 13px;
+}
+
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 16px;
+}
+
+.legal-links a {
+  color: #5b4660;
+  text-decoration: none;
+  font-weight: 600;
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.legal-links a:hover,
+.legal-links a:focus-visible {
+  background: rgba(255, 255, 255, 0.72);
+  color: #b83d66;
+  outline: none;
+}
+
+.legal-meta {
+  font-size: 12px;
+  opacity: 0.78;
+  margin: 0;
+}
+
+.legal-notice-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 198, 92, 0.28);
+  color: #7a4b00;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+dialog#legal-dialog {
+  width: min(680px, calc(100vw - 24px));
+  max-height: min(84vh, 760px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 24px;
+  padding: 0;
+  background: rgba(255, 251, 254, 0.97);
+  color: #3d2c42;
+  box-shadow: 0 24px 64px rgba(82, 46, 98, 0.28);
+  overflow: hidden;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+dialog#legal-dialog::backdrop {
+  background: rgba(45, 28, 56, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+.legal-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: min(84vh, 760px);
+}
+
+.legal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid rgba(91, 70, 96, 0.12);
+}
+
+.legal-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #3d2c42;
+}
+
+.legal-close {
+  border: 1px solid rgba(91, 70, 96, 0.2);
+  background: #fff;
+  color: #3d2c42;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.legal-close:hover {
+  background: #fbe3f1;
+}
+
+.legal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 20px;
+  border-bottom: 1px solid rgba(91, 70, 96, 0.1);
+  background: rgba(251, 227, 241, 0.35);
+}
+
+.legal-tabs button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #5b4660;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.legal-tabs button[aria-selected="true"] {
+  background: #fff;
+  color: #c83e6c;
+  border-color: rgba(200, 62, 108, 0.22);
+  box-shadow: 0 2px 8px rgba(200, 62, 108, 0.12);
+}
+
+.legal-body {
+  padding: 18px 22px 24px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.68;
+}
+
+.legal-body h3 {
+  margin: 16px 0 6px;
+  font-size: 15px;
+  color: #3d2c42;
+}
+
+.legal-body h3:first-child {
+  margin-top: 0;
+}
+
+.legal-body p,
+.legal-body ul {
+  margin: 6px 0 10px;
+}
+
+.legal-body ul {
+  padding-left: 20px;
+}
+
+.legal-body li {
+  margin: 4px 0;
+}
+
+.legal-todo {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff6e0;
+  border: 1px solid #f0d28b;
+  color: #6a4400;
+  font-size: 13px;
+  margin: 0 0 14px;
+}
+
+.legal-kv {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(91, 70, 96, 0.05);
+  margin: 10px 0;
+}
+
+.legal-kv dt {
+  font-weight: 700;
+  color: #5b4660;
+}
+
+.legal-kv dd {
+  margin: 0;
+  word-break: break-word;
+}
+
+@media (max-width: 640px) {
+  .legal-kv {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .legal-head,
+  .legal-tabs,
+  .legal-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
