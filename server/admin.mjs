@@ -2,8 +2,19 @@ import { isValidUsername } from './auth.mjs';
 import { userEntitlements } from './shop.mjs';
 
 const DAY = 86400000;
+export const DEFAULT_TZ_OFFSET_MS = 8 * 3600 * 1000; // 默认北京时间 UTC+8
 const iso = ms => new Date(ms).toISOString();
-const day = ms => iso(ms).slice(0, 10);
+const day = (ms, tzOffsetMs = DEFAULT_TZ_OFFSET_MS) => new Date(ms + tzOffsetMs).toISOString().slice(0, 10);
+const localDayStart = (ms, tzOffsetMs = DEFAULT_TZ_OFFSET_MS) =>
+  Math.floor((ms + tzOffsetMs) / DAY) * DAY - tzOffsetMs;
+
+export function parseAdminTzOffsetMs(env = process.env) {
+  const raw = env?.ADMIN_TZ_OFFSET_MINUTES;
+  if (raw === undefined || raw === null || String(raw).trim() === '') return DEFAULT_TZ_OFFSET_MS;
+  const mins = Number(raw);
+  if (!Number.isFinite(mins) || mins < -720 || mins > 840) return DEFAULT_TZ_OFFSET_MS;
+  return Math.trunc(mins) * 60000;
+}
 
 // Two indexed range lookups, regardless of the number of users or toys.
 export function rulesFor(store, username) {
@@ -29,11 +40,11 @@ export function isAdmin(store, session) {
   return session?.kind === 'user' && !!store.db.prepare('SELECT 1 FROM admins WHERE user_id=?').get(session.userId);
 }
 
-export function overview(store, catalog, username, now) {
+export function overview(store, catalog, username, now, tzOffsetMs = DEFAULT_TZ_OFFSET_MS) {
   const db = store.db;
-  const today = Math.floor(now / DAY) * DAY;
+  const today = localDayStart(now, tzOffsetMs);
   const start = today - 6 * DAY;
-  const days = Array.from({length:7}, (_, i) => ({date:day(start+i*DAY),count:0}));
+  const days = Array.from({length:7}, (_, i) => ({date:day(start+i*DAY, tzOffsetMs),count:0}));
   for (const r of db.prepare(`SELECT CAST((created_at-?)/86400000 AS INTEGER) AS bucket, COUNT(*) AS n
     FROM plays WHERE created_at BETWEEN ? AND ? GROUP BY bucket`).all(start,start,now)) days[r.bucket].count = r.n;
   const active = db.prepare('SELECT COUNT(DISTINCT owner_key) AS n FROM plays WHERE created_at BETWEEN ? AND ?').get(start,now).n;

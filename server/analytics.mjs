@@ -2,8 +2,9 @@
 // Zero third-party dependencies, built on SQLite.
 
 const DAY = 86400000;
+const DEFAULT_TZ_OFFSET_MS = 8 * 3600 * 1000; // 默认北京时间 UTC+8
 const MAX_PLAY_DURATION_MS = 4 * 3600 * 1000; // Cap single play duration at 4h to prevent anomalous client values.
-const dayStr = ms => new Date(ms).toISOString().slice(0, 10);
+const dayStr = (ms, tzOffsetMs = DEFAULT_TZ_OFFSET_MS) => new Date(ms + tzOffsetMs).toISOString().slice(0, 10);
 
 const ANALYTICS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS play_activity (
@@ -66,15 +67,15 @@ export function recordActivity(store, ownerKey, playId, toyId, durationMs, now) 
   return 'recorded';
 }
 
-export function adminAnalytics(store, catalog, daysWindow, now) {
+export function adminAnalytics(store, catalog, daysWindow, now, tzOffsetMs = DEFAULT_TZ_OFFSET_MS) {
   const db = store.db;
   const days = Math.max(7, Math.min(30, Number(daysWindow) || 14));
-  const todayStart = Math.floor(now / DAY) * DAY;
+  const todayStart = Math.floor((now + tzOffsetMs) / DAY) * DAY - tzOffsetMs;
   const windowStart = todayStart - (days - 1) * DAY;
 
   // 1. Daily trend: plays, unique players, active duration (ms)
   const daily = Array.from({ length: days }, (_, i) => ({
-    date: dayStr(windowStart + i * DAY),
+    date: dayStr(windowStart + i * DAY, tzOffsetMs),
     plays: 0,
     players: 0,
     durationMs: 0,
@@ -171,22 +172,22 @@ export function adminAnalytics(store, catalog, daysWindow, now) {
     )
     .get(todayStart, now);
 
-  // 4. D1 & D7 Retention based on each owner_key's first UTC play day
+  // 4. D1 & D7 Retention based on each owner_key's first local (default UTC+8) play day
   const firstDays = db
     .prepare(
-      `SELECT owner_key, CAST(MIN(created_at) / 86400000 AS INTEGER) AS first_day
+      `SELECT owner_key, CAST((MIN(created_at) + ?) / 86400000 AS INTEGER) AS first_day
          FROM plays
         GROUP BY owner_key`
     )
-    .all();
+    .all(tzOffsetMs);
 
   const activeDaysByOwner = new Map();
   for (const r of db
     .prepare(
-      `SELECT DISTINCT owner_key, CAST(created_at / 86400000 AS INTEGER) AS play_day
+      `SELECT DISTINCT owner_key, CAST((created_at + ?) / 86400000 AS INTEGER) AS play_day
          FROM plays`
     )
-    .all()) {
+    .all(tzOffsetMs)) {
     let set = activeDaysByOwner.get(r.owner_key);
     if (!set) {
       set = new Set();
@@ -195,7 +196,7 @@ export function adminAnalytics(store, catalog, daysWindow, now) {
     set.add(Number(r.play_day));
   }
 
-  const todayBucket = Math.floor(now / DAY);
+  const todayBucket = Math.floor((now + tzOffsetMs) / DAY);
   let d1Eligible = 0;
   let d1Retained = 0;
   let d7Eligible = 0;
@@ -221,7 +222,7 @@ export function adminAnalytics(store, catalog, daysWindow, now) {
     if (fd >= todayBucket - 13 && fd <= todayBucket) {
       let c = cohortMap.get(fd);
       if (!c) {
-        c = { date: dayStr(fd * DAY), size: 0, d1Eligible: fd <= todayBucket - 1, d1: 0, d7Eligible: fd <= todayBucket - 7, d7: 0 };
+        c = { date: new Date(fd * DAY).toISOString().slice(0, 10), size: 0, d1Eligible: fd <= todayBucket - 1, d1: 0, d7Eligible: fd <= todayBucket - 7, d7: 0 };
         cohortMap.set(fd, c);
       }
       c.size++;

@@ -10,18 +10,33 @@ const TOY_GROUPS = [
   { label: '更多捏捏', ids: ['soap','cake','cat','slime'] },
 ];
 const pages = {
-  overview:['数据概览','今日数据和每日趋势按 UTC 统计，活跃身份包含游客。'],
-  analytics:['行为分析','近 14 天热门款式、有效游玩时长与次日/7日留存（UTC）。'],
+  overview:['数据概览','今日数据和每日趋势按北京时间 (UTC+8) 统计，活跃身份包含游客。'],
+  analytics:['行为分析','近 14 天热门款式、有效游玩时长与次日/7日留存（北京时间）。'],
   shop:['商品与订单','管理可售商品礼包、价格与包含捏捏，查看支付订单与收入统计。'],
   toys:['玩具默认权限','全局规则适用于游客和未单独配置的用户。恢复默认将移除全局规则。'],
   users:['用户管理','展示全部注册用户，支持搜索、一键开通全套捏捏权限或按单款精细调整。'],
-  audit:['审计日志','最近的权限变更记录，时间均为 UTC。'],
+  audit:['审计日志','最近的权限变更记录，时间均为北京时间。'],
 };
 const number = n => n.toLocaleString('zh-CN');
 const usd = cents => `$${(Number(cents || 0) / 100).toFixed(2)}`;
 const mins = ms => `${(Number(ms || 0) / 60000).toFixed(1)} 分钟`;
 const pct = v => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
-const time = value => value ? new Date(value).toISOString().slice(0,16).replace('T',' ') : '暂无';
+const timeFmt = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+const time = value => {
+  if (!value) return '暂无';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '暂无';
+  const parts = Object.fromEntries(timeFmt.formatToParts(d).map(p => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour === '24' ? '00' : parts.hour}:${parts.minute}`;
+};
 const toy = id => (id === '*' ? '全部捏捏' : names[id] || id);
 let page = 'overview', selected = null, editingSku = null, query = '', index = 1, shopPage = 1, busy = false;
 
@@ -198,7 +213,7 @@ function permissions(toys, username = null) {
     }
     return [...row,badge(t.allowed),actions];
   });
-  return group('card',table(['玩具','游玩次数',...(username ? ['最近游玩 (UTC)','规则来源'] : []),'生效权限','权限操作'],rows));
+  return group('card',table(['玩具','游玩次数',...(username ? ['最近游玩','规则来源'] : []),'生效权限','权限操作'],rows));
 }
 function users(data) {
   const form = el('form',null,'search');
@@ -214,7 +229,7 @@ function users(data) {
       ? `匹配「${query}」共 ${number(data.total ?? data.users.length)} 位用户（按注册时间倒序）`
       : `当前共有 ${number(data.total ?? data.users.length)} 位注册用户（按注册时间倒序）`,
   );
-  const list = table(['用户名','注册时间 (UTC)','可用捏捏','游玩次数','最近游玩 (UTC)','操作'],data.users.map(u=>{
+  const list = table(['用户名','注册时间','可用捏捏','游玩次数','最近游玩','操作'],data.users.map(u=>{
     const accessBadge = u.allAccess
       ? el('span', `全部可用 (${u.allowedCount}/${u.totalToys})`, 'badge')
       : el('span', `${u.allowedCount}/${u.totalToys}`, 'badge' + (u.allowedCount === 0 ? ' off' : ' neutral'));
@@ -268,8 +283,8 @@ function analyticsView(data) {
   ]);
   const cohortCard = group(
     'card',
-    el('h2', '留存队列（按首次游玩 UTC 日期）'),
-    table(['首访日期 (UTC)', '新增身份', '次日回访 (D1)', '7日回访 (D7)'], cohortRows),
+    el('h2', '留存队列（按首次游玩北京时间日期）'),
+    table(['首访日期', '新增身份', '次日回访 (D1)', '7日回访 (D7)'], cohortRows),
   );
   return [metrics, popularCard, cohortCard];
 }
@@ -537,7 +552,7 @@ function shopView(data) {
   const ordersCard = group(
     'card',
     el('h2', isLive ? '订单记录' : '沙盒订单记录'),
-    table(['订单 / SKU', '用户', '金额', '状态', '时间 (UTC)', '操作'], orderRows),
+    table(['订单 / SKU', '用户', '金额', '状态', '时间', '操作'], orderRows),
     group('pager', prev, `第 ${shopPage} 页`, next),
   );
 
@@ -594,7 +609,7 @@ async function load(message = '') {
     $('actor').textContent = data.username;
     if (page === 'overview') nodes = overview(data);
     if (page === 'toys') nodes = [permissions(data.toys)];
-    if (page === 'audit') nodes = [group('card',table(['变更时间 (UTC)','操作人','权限对象','玩具','操作'],data.audit.map(a=>[
+    if (page === 'audit') nodes = [group('card',table(['变更时间','操作人','权限对象','玩具','操作'],data.audit.map(a=>[
       time(a.at),a.actor,a.username ?? '全局默认',toy(a.toyId),badge(a.allowed),
     ])))];
   }

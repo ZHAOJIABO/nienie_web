@@ -115,3 +115,37 @@ test('authentication rate limit recovers after the window',async t=>{
   advance(61000);
   await api('login',user,401);
 });
+
+test('admin overview and analytics bucket days by Beijing time (UTC+8) by default', async t => {
+  // 2026-02-20 17:30 UTC == 2026-02-21 01:30 Asia/Shanghai
+  let now = Date.UTC(2026, 1, 20, 17, 30, 0);
+  const app = createApp({ root, dbPath: ':memory:', now: () => now });
+  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await new Promise(resolve => app.server.close(resolve));
+    app.close();
+  });
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  let cookie = '';
+  async function api(path, body) {
+    const res = await fetch(base + '/api/' + path, {
+      headers: { cookie, origin: base, 'content-type': 'application/json' },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    });
+    if (res.headers.has('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0];
+    return res.json();
+  }
+  await api('register', { username: 'tzadmin', password: 'local-test-only' });
+  setAdmin(app.store, app.store.findUserByUsername('tzadmin'), true);
+  await api('login', { username: 'tzadmin', password: 'local-test-only' });
+  await api('play', { toyId: 'cake', playId: randomUUID() });
+
+  const ov = await api('admin/overview');
+  assert.equal(ov.days.at(-1).date, '2026-02-21');
+  assert.equal(ov.today, 1);
+
+  const an = await api('admin/analytics?days=14');
+  assert.equal(an.daily.at(-1).date, '2026-02-21');
+  assert.equal(an.daily.at(-1).plays, 1);
+  assert.equal(an.retention.cohorts.at(-1).date, '2026-02-21');
+});

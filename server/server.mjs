@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { changeRule, changeUserAllRules, isAdmin, overview, rulesFor, userDetail, userList } from './admin.mjs';
+import { changeRule, changeUserAllRules, isAdmin, overview, parseAdminTzOffsetMs, rulesFor, userDetail, userList } from './admin.mjs';
 import { adminAnalytics, initAnalytics, migrateActivity, recordActivity } from './analytics.mjs';
 import { createGeoLocale } from './geo.mjs';
 import { createPancake } from './pancake.mjs';
@@ -211,6 +211,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
   initAnalytics(store);
   initShop(store, baseToys(), now());
   const pancake = customPancake || createPancake(env, { now });
+  const adminTzOffsetMs = parseAdminTzOffsetMs(env);
   const geoLocale = createGeoLocale({
     xdbPath: env.IP2REGION_XDB_PATH || '',
     trustProxy: env.TRUST_PROXY === '1',
@@ -476,11 +477,11 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       }
       if (req.method !== 'GET') return sendError(res,405,'method_not_allowed');
       const params = new URL(req.url,'http://localhost').searchParams;
-      if (path === 'overview') return sendJson(res,200,overview(store,baseToys(),session.username,now()));
+      if (path === 'overview') return sendJson(res,200,overview(store,baseToys(),session.username,now(),adminTzOffsetMs));
       if (path === 'analytics') {
         const days = Number(params.get('days') || 14);
         if (!Number.isInteger(days) || days < 7 || days > 30) return sendError(res, 400, 'invalid_request');
-        return sendJson(res, 200, adminAnalytics(store, baseToys(), days, now()));
+        return sendJson(res, 200, adminAnalytics(store, baseToys(), days, now(), adminTzOffsetMs));
       }
       if (path === 'shop') {
         const page = Number(params.get('page') || 1);
