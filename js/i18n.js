@@ -314,6 +314,10 @@ function readInitialLocale() {
     const saved = normalizeLocale(localStorage.getItem(STORAGE_KEY));
     if (saved) return saved;
   } catch {}
+  try {
+    const geo = typeof document !== 'undefined' ? normalizeLocale(document.documentElement?.dataset?.geoLocale) : '';
+    if (geo) return geo;
+  } catch {}
   return 'en';
 }
 

@@ -350,7 +350,9 @@
       return;
     }
     const q = new URLSearchParams(location.search).get('lang');
-    const zh = q ? /^zh/i.test(q) : (() => { try { return localStorage.getItem('nie-locale') === 'zh'; } catch { return false; } })();
+    const saved = (() => { try { return localStorage.getItem('nie-locale'); } catch { return ''; } })();
+    const geo = document.documentElement?.dataset?.geoLocale || '';
+    const zh = q ? /^zh/i.test(q) : saved ? saved === 'zh' : geo === 'zh';
     el.textContent = (zh ? '加载失败：' : 'Failed to load: ') +
       (e.message || (zh ? '请检查网络（需要从 CDN 加载 three.js）' : 'Check your connection (three.js loads from a CDN)'));
   });

@@ -1,11 +1,12 @@
 // 脆皮捏捏后端：同源 API + 白名单静态站点，零第三方依赖（Node 内置 http / crypto / node:sqlite）。
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { createReadStream, realpathSync, statSync } from 'node:fs';
+import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { changeRule, changeUserAllRules, isAdmin, overview, rulesFor, userDetail, userList } from './admin.mjs';
 import { adminAnalytics, initAnalytics, migrateActivity, recordActivity } from './analytics.mjs';
+import { createGeoLocale } from './geo.mjs';
 import { createPancake } from './pancake.mjs';
 import {
   adminCreateProduct,
@@ -210,6 +211,10 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
   initAnalytics(store);
   initShop(store, baseToys(), now());
   const pancake = customPancake || createPancake(env, { now });
+  const geoLocale = createGeoLocale({
+    xdbPath: env.IP2REGION_XDB_PATH || '',
+    trustProxy: env.TRUST_PROXY === '1',
+  });
 
   function legalConfig() {
     return {
@@ -497,7 +502,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     if (pathname === '/api/me') {
       if (req.method !== 'GET') return sendError(res, 405, 'method_not_allowed');
       const s = ensureSession(req, res);
-      return sendJson(res, 200, mePayload(s));
+      return sendJson(res, 200, { ...mePayload(s), suggestedLocale: geoLocale.resolveRequestLocale(req) });
     }
     if (pathname === '/api/shop') {
       if (req.method !== 'GET') return sendError(res, 405, 'method_not_allowed');
@@ -529,6 +534,25 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     if (!found) return sendError(res, 404, 'not_found');
     const { real, rel, stat } = found;
     const type = MIME[extname(real).toLowerCase()];
+    if (rel === 'index.html') {
+      const geo = geoLocale.resolveRequestLocale(req);
+      const html = readFileSync(real, 'utf8').replace(
+        '<html lang="en" data-locale="en">',
+        `<html lang="en" data-locale="en" data-geo-locale="${geo}">`
+      );
+      const body = Buffer.from(html, 'utf8');
+      res.writeHead(200, {
+        'Content-Type': type,
+        'Content-Length': body.length,
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'same-origin',
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Cache-Control': 'no-cache',
+        Vary: 'X-Forwarded-For, Accept-Language',
+      });
+      if (req.method === 'HEAD') return res.end();
+      return res.end(body);
+    }
     res.writeHead(200, {
       'Content-Type': type,
       'Content-Length': stat.size,
@@ -536,7 +560,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       'Referrer-Policy': 'same-origin',
       'X-Frame-Options': 'SAMEORIGIN',
       'Cache-Control':
-        rel === 'index.html' || rel.startsWith('admin/')
+        rel.startsWith('admin/')
           ? 'no-cache'
           : rel.startsWith('assets/') || rel.startsWith('sounds/')
             ? 'public, max-age=86400'
