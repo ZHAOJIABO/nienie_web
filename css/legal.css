@@ -197,7 +197,66 @@ dialog#legal-dialog::backdrop {
   word-break: break-word;
 }
 
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 14px;
+}
+
+.pricing-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1px solid rgba(91, 70, 96, 0.14);
+  box-shadow: 0 4px 14px rgba(82, 46, 98, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pricing-card.featured {
+  border-color: rgba(200, 62, 108, 0.42);
+  background: linear-gradient(155deg, #fff, #fff4f9);
+}
+
+.pricing-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pricing-card-head strong {
+  font-size: 15px;
+  color: #3d2c42;
+}
+
+.pricing-price {
+  font-size: 17px;
+  font-weight: 800;
+  color: #b83d66;
+  white-space: nowrap;
+}
+
+.pricing-cycle {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #7c4f74;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.pricing-card p {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(61, 44, 66, 0.84);
+}
+
 @media (max-width: 640px) {
+  .pricing-grid {
+    grid-template-columns: 1fr;
+  }
   .legal-kv {
     grid-template-columns: 1fr;
     gap: 2px;

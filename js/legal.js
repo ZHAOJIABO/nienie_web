@@ -1,13 +1,48 @@
-// English legal & support policies for payment review and international players.
-// Runs independently from Three.js so /#privacy, /#terms, /#refunds, /#contact remain readable even if CDN fails.
+// English legal, pricing & support policies for payment review and international players.
+// Runs independently from Three.js so /#pricing, /#privacy, /#terms, /#refunds, /#contact remain readable even if CDN fails.
 
-const VALID_TABS = ['privacy', 'terms', 'refunds', 'contact'];
+const VALID_TABS = ['pricing', 'privacy', 'terms', 'refunds', 'contact'];
 const TAB_LABELS = {
+  pricing: 'Pricing',
   privacy: 'Privacy Policy',
   terms: 'Terms of Service',
   refunds: 'Refund Policy',
   contact: 'Contact & Support',
 };
+
+const PRICING_PLANS = [
+  {
+    name: 'Free Play',
+    price: '$0',
+    cycle: 'Free · No card required',
+    desc: 'Play standard browser 3D ASMR squishy toys directly with no payment required.',
+  },
+  {
+    name: 'Fruit Collection',
+    price: '$3.99 USD',
+    cycle: 'One-time purchase · No auto-renewal',
+    desc: 'Permanent unlock for 6 fruit squishies (White Peach, Mango, Watermelon, Strawberry, Apple Slice, Citrus Slice).',
+  },
+  {
+    name: 'Food Collection',
+    price: '$4.99 USD',
+    cycle: 'One-time purchase · No auto-renewal',
+    desc: 'Permanent unlock for 12 food & dessert squishies (Sweet Potato, Pineapple Bun, Burger, Fries, Donut, Egg, Cake, and more).',
+  },
+  {
+    name: 'DIY Wax-Dip Studio',
+    price: '$4.99 USD',
+    cycle: 'One-time purchase · No auto-renewal',
+    desc: 'Permanent unlock for custom shapes, marbled/molten cores, 1–3 wax layers, translucency slider, and toppings.',
+  },
+  {
+    name: 'Ultimate Collection',
+    price: '$9.99 USD',
+    cycle: 'One-time purchase · Best value · No auto-renewal',
+    desc: 'Permanent unlock for every current squishy toy (all 32 toys) plus DIY Wax-Dip Studio on your account.',
+    featured: true,
+  },
+];
 
 function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -58,10 +93,34 @@ function renderTab(tab, cfg) {
   const banner = buildTodoBanner(cfg);
   if (banner) container.append(banner);
 
+  if (tab === 'pricing') {
+    const grid = el('div', null, 'pricing-grid');
+    for (const plan of PRICING_PLANS) {
+      const card = el('div', null, plan.featured ? 'pricing-card featured' : 'pricing-card');
+      const head = el('div', null, 'pricing-card-head');
+      head.append(el('strong', plan.name), el('span', plan.price, 'pricing-price'));
+      card.append(head, el('div', plan.cycle, 'pricing-cycle'), el('p', plan.desc));
+      grid.append(card);
+    }
+    container.append(
+      section('Plans & Pricing', [
+        'Crispy Squishy offers free browser play alongside optional one-time digital unlocks. Every paid pack is a single one-time purchase bound permanently to your account — there are no recurring subscriptions, no auto-renewals, and no randomized loot boxes.',
+      ]),
+      grid,
+      section('Billing, Taxes & Delivery', null, [
+        'Billing model: 100% one-time digital purchases (USD). Applicable sales tax / VAT is calculated and shown transparently at checkout by our Merchant of Record (Waffo Pancake).',
+        'Instant delivery: Purchased packs unlock immediately on your Crispy Squishy account as soon as payment completes.',
+        'Current launch status: All playable squishies are currently open for free preview while live checkout is being reviewed; no real charges are processed until live billing is enabled.',
+        `Questions or refund requests: Contact ${emailLabel} within 14 days of purchase (see Refund Policy for full details).`,
+      ])
+    );
+    return container;
+  }
+
   if (tab === 'privacy') {
     container.append(
       section('Overview', [
-        `Crispy Squishy Pro (${siteUrl}) is an interactive web-based 3D ASMR stress-relief game operated by ${operatorLabel}. Effective date: ${dateLabel}.`,
+        `Crispy Squishy (${siteUrl}) is an interactive web-based 3D ASMR stress-relief game operated by ${operatorLabel}. Effective date: ${dateLabel}.`,
         'We collect only the minimum data needed to run the game, sync optional play history across devices, and enforce toy access rules.',
       ]),
       section('Information We Collect', null, [
@@ -86,20 +145,22 @@ function renderTab(tab, cfg) {
   if (tab === 'terms') {
     container.append(
       section('Service Description', [
-        `Crispy Squishy Pro is a browser-based 3D ASMR relaxation game provided by ${operatorLabel}. Effective date: ${dateLabel}.`,
+        `Crispy Squishy is a browser-based 3D ASMR relaxation game provided by ${operatorLabel}. Effective date: ${dateLabel}.`,
         'The game lets users squeeze virtual squishy toys, crack simulated wax shells, switch textures and temperatures, and customize virtual toys in the DIY Studio.',
       ]),
       section('Accounts & Acceptable Use', null, [
         'You may play as a guest or register an account with a username and password to keep your play history and unlocked digital items.',
         'You are responsible for keeping your password confidential and must not attempt to bypass rate limits, scrape the service, or interfere with other players.',
+        'We reserve the right to suspend or terminate accounts that violate these terms, abuse the service, or engage in fraudulent payment activity.',
         'All virtual toys, collections, and customization features are digital entertainment items with no cash value, cannot be traded, transferred, or redeemed for money, and involve no gambling or randomized loot-box mechanics.',
       ]),
-      section('Planned Digital Purchases', [
-        'At present, live commercial checkout is not active and all available toys are free to play.',
-        'In the future, we plan to offer optional one-time digital purchases (such as individual toys, themed collections, DIY Studio access, or an Ultimate Collection bundle) bound permanently to your account. Prices and included items will always be shown clearly before purchase.',
+      section('Pricing, Billing & Digital Purchases', [
+        'Paid packs are offered as optional one-time digital purchases (single unlocks, themed collections, DIY Studio, or Ultimate Collection) bound permanently to your account, with no automatic recurring subscriptions. Prices and included items are listed on the Pricing tab and shown clearly before checkout.',
+        'At present, live commercial checkout is not active and all available toys are free to play while payment onboarding is under review.',
       ]),
-      section('Availability & Changes', [
-        'We provide the game on an "as is" basis and may update toys, visual effects, or these terms as the product evolves. Material changes will be reflected by updating the effective date above.',
+      section('Refunds, Disclaimers & Changes', [
+        'Refund eligibility and cancellation details are governed by our Refund Policy (available on the Refund Policy tab).',
+        'We provide the game on an "as is" basis without warranties of uninterrupted availability, and may update toys, visual effects, or these terms as the product evolves. Material changes will be reflected by updating the effective date above.',
       ])
     );
     return container;
@@ -108,18 +169,18 @@ function renderTab(tab, cfg) {
   if (tab === 'refunds') {
     container.append(
       section('Current Billing Status', [
-        `Effective date: ${dateLabel}. Live paid checkout is currently disabled on Crispy Squishy Pro. No real money charges are processed on this site right now.`,
+        `Effective date: ${dateLabel}. Live paid checkout is currently disabled on Crispy Squishy. No real money charges are processed on this site right now.`,
       ]),
-      section('Planned Refund Policy for One-Time Digital Purchases', [
+      section('Refund Policy for One-Time Digital Purchases', [
         'Once optional one-time digital unlocks are enabled via our Merchant of Record (Waffo Pancake):',
       ], [
-        'All purchases are one-time digital entitlements bound to your Crispy Squishy Pro account (no automatic recurring subscriptions in v1).',
+        'All purchases are one-time digital entitlements bound to your Crispy Squishy account (no automatic recurring subscriptions).',
         'Duplicate charges, accidental purchases, or technical issues where an unlocked item fails to activate on your account are eligible for a full refund.',
         'For general refund requests on digital goods, please contact support within 14 days of purchase with your order ID and username. Approved refunds will revoke the corresponding digital unlock from the account.',
         'Where required by local consumer protection law (such as EU/UK statutory rights) or Merchant of Record buyer protection policies, those rules apply in full.',
       ]),
       section('How to Request a Refund', [
-        `Send your order ID, purchase date, and Crispy Squishy Pro username to ${emailLabel}. You may also use the Merchant of Record receipt/consumer portal link included in your payment confirmation email once live checkout is enabled.`,
+        `Send your order ID, purchase date, and Crispy Squishy username to ${emailLabel}. You may also use the Merchant of Record receipt/consumer portal link included in your payment confirmation email once live checkout is enabled.`,
       ])
     );
     return container;
@@ -128,12 +189,12 @@ function renderTab(tab, cfg) {
   // contact tab
   const dl = el('dl', null, 'legal-kv');
   const rows = [
-    ['Product', 'Crispy Squishy Pro (3D ASMR Web Game)'],
+    ['Product', 'Crispy Squishy (3D ASMR Web Game)'],
     ['Website', siteUrl],
     ['Operator', operatorLabel],
     ['Support Email', emailLabel],
     ['Effective Date', dateLabel],
-    ['Commerce Status', 'Free to play — live paid checkout is not yet enabled (sandbox preparation only)'],
+    ['Commerce Status', 'Free to play — live paid checkout is pending Merchant of Record review'],
   ];
   for (const [k, v] of rows) {
     dl.append(el('dt', k));
@@ -229,7 +290,7 @@ export function mountLegal(configOrPromise) {
 
   function updateMeta() {
     meta.replaceChildren();
-    const op = cfg.operator ? `Operated by ${cfg.operator}` : 'Crispy Squishy Pro';
+    const op = cfg.operator ? `Operated by ${cfg.operator}` : 'Crispy Squishy';
     const mail = cfg.supportEmail ? ` · Support: ${cfg.supportEmail}` : '';
     meta.append(document.createTextNode(`${op}${mail}`));
     if (!cfg.operator || !cfg.supportEmail) {
