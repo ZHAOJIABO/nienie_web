@@ -1,4 +1,5 @@
 import { isValidUsername } from './auth.mjs';
+import { userEntitlements } from './shop.mjs';
 
 const DAY = 86400000;
 const iso = ms => new Date(ms).toISOString();
@@ -46,21 +47,66 @@ export function overview(store, catalog, username, now) {
     plays:[...totals.values()].reduce((a,b)=>a+b,0), today:days[6].count, active, toys, days, audit };
 }
 
-export function userList(store, q, page) {
-  const rows = store.db.prepare(`SELECT id,username,created_at FROM users WHERE username LIKE ? ESCAPE '!' ORDER BY username LIMIT 21 OFFSET ?`)
-    .all(q.replaceAll('_','!_')+'%', (page-1)*20);
-  const stats = store.db.prepare('SELECT COUNT(*) AS count, MAX(created_at) AS last FROM plays WHERE owner_key=?');
-  return { more:rows.length > 20, users:rows.slice(0,20).map(r => {
-    const {count,last} = stats.get(`user:${r.id}`);
-    return {username:r.username, createdAt:iso(r.created_at), count, lastPlayedAt:last === null ? null : iso(last)};
-  }) };
+export function userList(store, catalog, q, page) {
+  const db = store.db;
+  const pattern = q.replaceAll('_', '!_') + '%';
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM users WHERE username LIKE ? ESCAPE '!'`).get(pattern).n;
+  const rows = db
+    .prepare(`SELECT id,username,created_at FROM users WHERE username LIKE ? ESCAPE '!' ORDER BY created_at DESC, username ASC LIMIT 51 OFFSET ?`)
+    .all(pattern, (page - 1) * 50);
+  const stats = db.prepare('SELECT COUNT(*) AS count, MAX(created_at) AS last FROM plays WHERE owner_key=?');
+  const defaults = new Map(
+    db.prepare(`SELECT toy_id, allowed FROM toy_rules WHERE scope = 'global' AND subject = ''`).all().map(r => [r.toy_id, Boolean(r.allowed)])
+  );
+  const readUserRules = db.prepare(`SELECT toy_id, allowed FROM toy_rules WHERE scope = 'user' AND subject = ?`);
+  const totalToys = catalog.length;
+
+  return {
+    total,
+    totalToys,
+    more: rows.length > 50,
+    users: rows.slice(0, 50).map(r => {
+      const { count, last } = stats.get(`user:${r.id}`);
+      const overrides = new Map(readUserRules.all(r.username.toLowerCase()).map(x => [x.toy_id, Boolean(x.allowed)]));
+      const owned = userEntitlements(store, r.id);
+      let allowedCount = 0;
+      let grantedOverrideCount = 0;
+      for (const id of catalog) {
+        if (overrides.get(id) === true) grantedOverrideCount++;
+        const allowed = overrides.has(id) ? overrides.get(id) : (owned.has(id) ? true : (defaults.get(id) ?? true));
+        if (allowed) allowedCount++;
+      }
+      return {
+        username: r.username,
+        createdAt: iso(r.created_at),
+        count,
+        lastPlayedAt: last === null ? null : iso(last),
+        allowedCount,
+        totalToys,
+        allAccess: totalToys > 0 && allowedCount === totalToys,
+        allGrantedOverride: totalToys > 0 && grantedOverrideCount === totalToys,
+        ownedCount: owned.size,
+      };
+    }),
+  };
 }
 
 export function userDetail(store, catalog, user) {
   const { allows, overrides } = rulesFor(store, user.username);
-  const history = new Map(store.history(`user:${user.id}`).map(h => [h.toyId,h]));
-  return { username:user.username, toys:catalog.map(toyId => ({toyId, allowed:allows(toyId),
-    override:overrides.get(toyId) ?? null, count:0, lastPlayedAt:null, ...history.get(toyId)})) };
+  const owned = userEntitlements(store, user.id);
+  const history = new Map(store.history(`user:${user.id}`).map(h => [h.toyId, h]));
+  return {
+    username: user.username,
+    toys: catalog.map(toyId => ({
+      toyId,
+      allowed: overrides.has(toyId) ? overrides.get(toyId) : (owned.has(toyId) ? true : allows(toyId)),
+      owned: owned.has(toyId),
+      override: overrides.get(toyId) ?? null,
+      count: 0,
+      lastPlayedAt: null,
+      ...history.get(toyId),
+    })),
+  };
 }
 
 export function changeRule(store, catalog, actor, body, now) {
@@ -79,4 +125,31 @@ export function changeRule(store, catalog, actor, body, now) {
       .run(actor, user?.username ?? null, toyId, allowed === null ? null : Number(allowed), now);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+export function changeUserAllRules(store, catalog, actor, body, now) {
+  const { username, allowed } = body || {};
+  if (typeof username !== 'string' || !isValidUsername(username) || ![true, false, null].includes(allowed)) {
+    return 'invalid_request';
+  }
+  const user = store.findUserByUsername(username);
+  if (!user) return 'unknown_user';
+  const subject = user.username.toLowerCase();
+  const db = store.db;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (allowed === null) {
+      store.deleteUserRules(subject);
+    } else {
+      for (const toyId of catalog) {
+        store.setRule('user', subject, toyId, allowed, now);
+      }
+    }
+    db.prepare('INSERT INTO rule_audit(actor,username,toy_id,allowed,created_at) VALUES (?,?,?,?,?)')
+      .run(actor, user.username, '*', allowed === null ? null : Number(allowed), now);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }

@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { changeRule, isAdmin, overview, rulesFor, userDetail, userList } from './admin.mjs';
+import { changeRule, changeUserAllRules, isAdmin, overview, rulesFor, userDetail, userList } from './admin.mjs';
 import { adminAnalytics, initAnalytics, migrateActivity, recordActivity } from './analytics.mjs';
 import { createPancake } from './pancake.mjs';
 import {
@@ -445,7 +445,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       if (!session?.userId) return sendError(res,401,'login_required');
       if (!isAdmin(store,session)) return sendError(res,403,'forbidden');
       const path = pathname.slice('/api/admin/'.length);
-      if (path === 'rule' || path === 'product' || path === 'product/create' || path === 'refund') {
+      if (path === 'rule' || path === 'user/rules' || path === 'product' || path === 'product/create' || path === 'refund') {
         if (req.method !== 'POST') return sendError(res,405,'method_not_allowed');
         const parsed = await readJsonBody(req);
         if (!parsed.ok) return sendError(res,parsed.status,parsed.code);
@@ -453,6 +453,10 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
         if (path === 'rule') {
           const error = changeRule(store,baseToys(),session.username,parsed.value,now());
           return error ? sendError(res,400,error) : sendJson(res,200,{ok:true});
+        }
+        if (path === 'user/rules') {
+          const error = changeUserAllRules(store,baseToys(),session.username,parsed.value,now());
+          return error ? sendError(res, error === 'unknown_user' ? 404 : 400, error) : sendJson(res,200,{ok:true});
         }
         if (path === 'product') {
           const error = adminUpdateProduct(store, baseToys(), parsed.value, now());
@@ -482,7 +486,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
         const q = params.get('q') || '';
         const page = Number(params.get('page') || 1);
         if (!/^[a-zA-Z0-9_]{0,32}$/.test(q) || !Number.isInteger(page) || page<1 || page>1000000) return sendError(res,400,'invalid_request');
-        return sendJson(res,200,userList(store,q,page));
+        return sendJson(res,200,userList(store,baseToys(),q,page));
       }
       if (path === 'user') {
         const user = store.findUserByUsername(params.get('username') || '');

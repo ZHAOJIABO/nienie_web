@@ -14,7 +14,7 @@ const pages = {
   analytics:['行为分析','近 14 天热门款式、有效游玩时长与次日/7日留存（UTC）。'],
   shop:['商品与订单','管理可售商品礼包、价格与包含捏捏，查看支付订单与收入统计。'],
   toys:['玩具默认权限','全局规则适用于游客和未单独配置的用户。恢复默认将移除全局规则。'],
-  users:['用户管理','按用户名开头搜索，查看游玩记录和个人权限。'],
+  users:['用户管理','展示全部注册用户，支持搜索、一键开通全套捏捏权限或按单款精细调整。'],
   audit:['审计日志','最近的权限变更记录，时间均为 UTC。'],
 };
 const number = n => n.toLocaleString('zh-CN');
@@ -22,7 +22,7 @@ const usd = cents => `$${(Number(cents || 0) / 100).toFixed(2)}`;
 const mins = ms => `${(Number(ms || 0) / 60000).toFixed(1)} 分钟`;
 const pct = v => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
 const time = value => value ? new Date(value).toISOString().slice(0,16).replace('T',' ') : '暂无';
-const toy = id => names[id] || id;
+const toy = id => (id === '*' ? '全部捏捏' : names[id] || id);
 let page = 'overview', selected = null, editingSku = null, query = '', index = 1, shopPage = 1, busy = false;
 
 function toyThumb(id, sizeClass = 'mini-thumb') {
@@ -163,6 +163,26 @@ function change(username,toyId,allowed) {
   };
   modal.showModal();
 }
+function changeAll(username, allowed) {
+  const modal = $('confirm');
+  const action = allowed === null ? '恢复默认' : allowed ? '全部开通' : '全部禁用';
+  $('question').textContent = `确认对用户 ${username} 执行「${action}」？`;
+  $('impact').textContent =
+    allowed === true
+      ? `将为用户 ${username} 开通全部捏捏（含 DIY 工坊）的永久可用个人权限，优先于全局收费锁定。`
+      : allowed === false
+        ? `将禁止用户 ${username} 访问全部捏捏（个人禁用规则优先于全局与已购权益）。`
+        : `将清除用户 ${username} 的全部个人规则，恢复为跟随全局权限与自身已购权益。`;
+  modal.returnValue = '';
+  modal.onclose = () => {
+    if (modal.returnValue !== 'ok') return;
+    run(async () => {
+      await api('admin/user/rules', { username, allowed });
+      await load(`已更新用户 ${username} 权限：全部捏捏 · ${action}`);
+    });
+  };
+  modal.showModal();
+}
 function permissions(toys, username = null) {
   const rows = toys.map(t => {
     const actions = group('actions');
@@ -172,7 +192,10 @@ function permissions(toys, username = null) {
       actions.append(b);
     }
     const row = [group('name',el('strong',toy(t.toyId)),el('small',t.toyId)),number(t.count)];
-    if (username) row.push(time(t.lastPlayedAt),t.override === null ? '跟随全局' : '个人规则');
+    if (username) {
+      const src = t.override !== null ? '个人规则' : t.owned ? '已购权益' : '跟随全局';
+      row.push(time(t.lastPlayedAt), src);
+    }
     return [...row,badge(t.allowed),actions];
   });
   return group('card',table(['玩具','游玩次数',...(username ? ['最近游玩 (UTC)','规则来源'] : []),'生效权限','权限操作'],rows));
@@ -180,18 +203,32 @@ function permissions(toys, username = null) {
 function users(data) {
   const form = el('form',null,'search');
   const input = el('input');
-  input.type = 'search'; input.placeholder = '输入用户名开头'; input.value = query;
+  input.type = 'search'; input.placeholder = '输入用户名开头（留空显示全部用户）'; input.value = query;
   input.setAttribute('aria-label','搜索用户名');
   const search = (q, n) => run(async()=>{query=q;index=n;await load();});
   form.onsubmit = e=>{e.preventDefault();search(input.value.trim(),1);};
   form.append(input,el('button','搜索','primary'),button('清空',()=>search('',1)));
-  const list = table(['用户名','注册时间 (UTC)','游玩次数','最近游玩 (UTC)','操作'],data.users.map(u=>[
-    el('strong',u.username),time(u.createdAt),number(u.count),time(u.lastPlayedAt),
-    button('管理权限',()=>run(async()=>{selected=u.username;await load();})),
-  ]));
+  const summary = el(
+    'p',
+    query
+      ? `匹配「${query}」共 ${number(data.total ?? data.users.length)} 位用户（按注册时间倒序）`
+      : `当前共有 ${number(data.total ?? data.users.length)} 位注册用户（按注册时间倒序）`,
+  );
+  const list = table(['用户名','注册时间 (UTC)','可用捏捏','游玩次数','最近游玩 (UTC)','操作'],data.users.map(u=>{
+    const accessBadge = u.allAccess
+      ? el('span', `全部可用 (${u.allowedCount}/${u.totalToys})`, 'badge')
+      : el('span', `${u.allowedCount}/${u.totalToys}`, 'badge' + (u.allowedCount === 0 ? ' off' : ' neutral'));
+    const ops = group('actions');
+    const grantAll = button(u.allGrantedOverride ? '已开全套' : '全套可用', () => changeAll(u.username, true), 'primary');
+    grantAll.disabled = Boolean(u.allGrantedOverride);
+    const resetAll = button('恢复默认', () => changeAll(u.username, null));
+    const detailBtn = button('单款管理', () => run(async()=>{selected=u.username;await load();}));
+    ops.append(grantAll, resetAll, detailBtn);
+    return [el('strong',u.username),time(u.createdAt),accessBadge,number(u.count),time(u.lastPlayedAt),ops];
+  }));
   const prev = button('上一页',()=>search(query,index-1)); prev.disabled = index<=1;
   const next = button('下一页',()=>search(query,index+1)); next.disabled = !data.more;
-  return group('card',form,list,group('pager',prev,`第 ${index} 页`,next));
+  return group('card',form,summary,list,group('pager',prev,`第 ${index} 页`,next));
 }
 function analyticsView(data) {
   const s = data.summary || {};
@@ -513,9 +550,22 @@ async function load(message = '') {
   let customSub = null;
   if (page === 'users' && selected) {
     const detail = await api('admin/user?'+new URLSearchParams({username:selected}));
-    nodes = [button('返回用户列表',()=>navigate('users'),'back'),permissions(detail.toys,detail.username)];
+    const allGranted = detail.toys.length > 0 && detail.toys.every(t => t.override === true);
+    const grantBtn = button(allGranted ? '已开通全部捏捏权限' : '一键开通全部捏捏可用', () => changeAll(detail.username, true), 'primary');
+    grantBtn.disabled = allGranted;
+    const bulkBar = group(
+      'section-head back',
+      button('返回用户列表', () => navigate('users')),
+      group(
+        'actions',
+        grantBtn,
+        button('全部恢复默认', () => changeAll(detail.username, null)),
+        button('全部禁用', () => changeAll(detail.username, false), 'danger'),
+      ),
+    );
+    nodes = [bulkBar, permissions(detail.toys, detail.username)];
     customTitle = `用户 · ${selected}`;
-    customSub = '个人规则优先于全局设置。恢复默认后将跟随全局规则。';
+    customSub = '个人规则优先于全局设置。可一键开通全部捏捏可用，或按单款精细授权；恢复默认后将跟随全局规则与已购权益。';
   } else if (page === 'users') {
     nodes = [users(await api('admin/users?'+new URLSearchParams({q:query,page:index})))];
   } else if (page === 'analytics') {

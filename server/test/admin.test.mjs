@@ -58,12 +58,16 @@ test('admin totals, prefix search, pagination, overrides and audit',async t=>{
   await api('register',user);
   role(true);
   await api('login',user);
-  for (let i=0;i<21;i++) store.createUser(`Ops${i}`,'not-a-password',0);
-  assert.equal((await api('admin/users')).more,true);
+  for (let i=0;i<51;i++) store.createUser(`Ops${i}`,'not-a-password',0);
+  const page1 = await api('admin/users');
+  assert.equal(page1.more,true);
+  assert.equal(page1.total,52);
+  assert.equal(page1.users.length,50);
   assert.equal((await api('admin/users?page=2')).users.length,2);
   const list = await api('admin/users?q=ops_');
   assert.equal(list.users.length,1);
   assert.equal(list.users[0].count,1);
+  assert.equal(list.users[0].totalToys,list.totalToys);
   await api('admin/users?page=0',null,400);
   await api('admin/user?username=Nobody',null,404);
   await api('admin/rule',{toyId:'cake',allowed:false},400);
@@ -77,12 +81,27 @@ test('admin totals, prefix search, pagination, overrides and audit',async t=>{
   assert.equal(detail.toys.find(toy=>toy.toyId==='cake').override,true);
   await rule(user.username,null);
   await api('access',{toyId:'cake'},403);
+
+  // Batch grant all toys to a user, then reset back to default
+  await api('admin/user/rules',{username:'Nobody',allowed:true},404);
+  await api('admin/user/rules',{username:user.username,allowed:'yes'},400);
+  await api('admin/user/rules',{username:'OPS_USER',allowed:true});
+  await api('access',{toyId:'cake'});
+  const afterGrantAll = await api('admin/users?q=ops_');
+  assert.equal(afterGrantAll.users[0].allAccess,true);
+  assert.equal(afterGrantAll.users[0].allGrantedOverride,true);
+  const detailAll = await api('admin/user?username=Ops_user');
+  assert.ok(detailAll.toys.every(toy=>toy.override===true && toy.allowed===true));
+  await api('admin/user/rules',{username:user.username,allowed:null});
+  await api('access',{toyId:'cake'},403);
+
   await rule(null,null);
   await api('access',{toyId:'cake'});
   const stats = await api('admin/overview');
   assert.deepEqual([stats.plays,stats.active,stats.today,stats.days.at(-1).count],[1,1,1,1]);
-  assert.equal(stats.audit.length,4);
+  assert.equal(stats.audit.length,6);
   assert.equal(stats.audit[0].actor,user.username);
+  assert.equal(stats.audit[1].toyId,'*');
   advance(8*86400000);
   await api('login',user);
   const next = await api('admin/overview');
