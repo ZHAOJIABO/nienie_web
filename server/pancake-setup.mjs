@@ -177,35 +177,91 @@ async function cmdSyncProducts(client, storeId, flags) {
   }
 }
 
+async function cmdPublishProducts(client, storeId, flags) {
+  const dbPath = resolve(String(flags.db || DEFAULT_DB));
+  const includeAll = Boolean(flags.all);
+  const envMap = (() => {
+    try {
+      const parsed = JSON.parse(String(process.env.WAFFO_PRODUCT_MAP || '{}'));
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const store = new Store(dbPath);
+  try {
+    const catalog = createCatalog(ROOT);
+    initShop(store, catalog(), Date.now());
+    const rows = store.db.prepare('SELECT * FROM products ORDER BY sort_order ASC, sku ASC').all();
+    const targets = includeAll ? rows : rows.filter(r => DEFAULT_BUNDLE_SKUS.includes(r.sku) || r.pancake_product_id || envMap[r.sku]);
+
+    let published = 0;
+    let skipped = 0;
+
+    for (const row of targets) {
+      const productId = String(row.pancake_product_id || envMap[row.sku] || '').trim();
+      if (!productId) {
+        console.log(`  [skip] ${row.sku} has no pancake_product_id`);
+        skipped++;
+        continue;
+      }
+      if (!row.pancake_product_id && productId) {
+        store.db.prepare('UPDATE products SET pancake_product_id = ?, updated_at = ? WHERE sku = ?').run(productId, Date.now(), row.sku);
+      }
+      try {
+        const { product } = await client.onetimeProducts.publish({ id: productId });
+        console.log(`  [published] ${row.sku} -> ${product.id} (${product.status})`);
+        published++;
+      } catch (err) {
+        const msg = err instanceof WaffoPancakeError ? err.errors?.[0]?.message || err.message : err?.message || String(err);
+        if (/Already published/i.test(msg)) {
+          console.log(`  [already-live] ${row.sku} -> ${productId}`);
+          skipped++;
+        } else {
+          throw err;
+        }
+      }
+    }
+    console.log('');
+    console.log(`Done: ${published} published to Production, ${skipped} skipped (store: ${storeId}).`);
+  } finally {
+    store.close();
+  }
+}
+
 async function cmdRegisterWebhook(client, storeId, flags) {
   const url = String(flags.url || '').trim();
   if (!/^https:\/\//i.test(url)) {
     throw new Error('Provide --url https://<your-domain>/api/shop/webhook');
   }
+  const isLive = Boolean(flags.live);
   const { webhook } = await client.webhooks.add({
     storeId,
     channel: 'http',
     url,
     events: [WebhookEventType.OrderCompleted, WebhookEventType.RefundSucceeded],
-    testMode: true,
+    testMode: !isLive,
   });
-  console.log(`Registered TEST HTTP webhook: ${webhook.id}`);
-  console.log(`  storeId: ${storeId}`);
-  console.log(`  url:     ${url}`);
-  console.log(`  events:  order.completed, refund.succeeded`);
+  console.log(`Registered ${isLive ? 'PRODUCTION' : 'TEST'} HTTP webhook: ${webhook.id}`);
+  console.log(`  storeId:  ${storeId}`);
+  console.log(`  url:      ${url}`);
+  console.log(`  testMode: ${!isLive}`);
+  console.log(`  events:   order.completed, refund.succeeded`);
 }
 
 function printHelp() {
-  console.log(`Waffo Pancake Test-Mode Setup CLI (default store: ${DEFAULT_WAFFO_STORE_ID})
+  console.log(`Waffo Pancake Store Setup CLI (default store: ${DEFAULT_WAFFO_STORE_ID})
 
 Usage:
   node server/pancake-setup.mjs check [--store ${DEFAULT_WAFFO_STORE_ID}]
   node server/pancake-setup.mjs sync-products [--store ${DEFAULT_WAFFO_STORE_ID}] [--all] [--db path/to/app.db] [--success-url https://...]
-  node server/pancake-setup.mjs register-webhook --url https://<domain>/api/shop/webhook [--store ${DEFAULT_WAFFO_STORE_ID}]
+  node server/pancake-setup.mjs publish-products [--store ${DEFAULT_WAFFO_STORE_ID}] [--all] [--db path/to/app.db]
+  node server/pancake-setup.mjs register-webhook --url https://<domain>/api/shop/webhook [--live] [--store ${DEFAULT_WAFFO_STORE_ID}]
 
 Required environment variables:
   WAFFO_MERCHANT_ID         Merchant ID (MER_...) from Dashboard -> API & Development
-  WAFFO_PRIVATE_KEY         Test-Mode RSA Private Key PEM (or WAFFO_PRIVATE_KEY_BASE64 / WAFFO_PRIVATE_KEY_FILE)
+  WAFFO_PRIVATE_KEY         RSA Private Key PEM (or WAFFO_PRIVATE_KEY_BASE64 / WAFFO_PRIVATE_KEY_FILE)
 `);
 }
 
@@ -222,6 +278,8 @@ async function main() {
     await cmdCheck(client, storeId);
   } else if (cmd === 'sync-products') {
     await cmdSyncProducts(client, storeId, flags);
+  } else if (cmd === 'publish-products') {
+    await cmdPublishProducts(client, storeId, flags);
   } else if (cmd === 'register-webhook') {
     await cmdRegisterWebhook(client, storeId, flags);
   } else {

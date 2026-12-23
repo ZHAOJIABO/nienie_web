@@ -12,7 +12,7 @@ const TOY_GROUPS = [
 const pages = {
   overview:['数据概览','今日数据和每日趋势按 UTC 统计，活跃身份包含游客。'],
   analytics:['行为分析','近 14 天热门款式、有效游玩时长与次日/7日留存（UTC）。'],
-  shop:['商品与订单（沙盒）','商品默认下架、玩具默认免费；仅沙盒测试订单与本地撤销，不涉及真实收款。'],
+  shop:['商品与订单','管理可售商品礼包、价格与包含捏捏，查看支付订单与收入统计。'],
   toys:['玩具默认权限','全局规则适用于游客和未单独配置的用户。恢复默认将移除全局规则。'],
   users:['用户管理','按用户名开头搜索，查看游玩记录和个人权限。'],
   audit:['审计日志','最近的权限变更记录，时间均为 UTC。'],
@@ -284,7 +284,7 @@ function productEditorView(product, allToyIds) {
   activeCheck.type = 'checkbox';
   activeCheck.checked = isNew ? false : Boolean(product.active);
   const activeLabel = el('label', null, 'form-check');
-  activeLabel.append(activeCheck, el('span', '立即在前台上架（沙盒模式）'));
+  activeLabel.append(activeCheck, el('span', '立即在前台上架销售'));
 
   const field = (labelText, control, full = false) => {
     const wrap = el('label', labelText, full ? 'full' : '');
@@ -402,11 +402,13 @@ function productEditorView(product, allToyIds) {
 }
 
 function shopView(data) {
+  const isLive = data.mode === 'live';
+  const modeLabel = isLive ? '正式收款 (live)' : data.mode === 'sandbox' ? '沙盒测试 (sandbox)' : data.mode === 'mock' ? '本地模拟 (mock)' : '已禁用 (disabled)';
   const rev = data.revenue || { grossCents: 0, refundCents: 0, netCents: 0, paidCount: 0, refundCount: 0 };
   const metrics = group('metrics');
   for (const [label, value] of [
-    ['沙盒总收入 (Gross)', usd(rev.grossCents)],
-    ['沙盒净收入 (Net)', usd(rev.netCents)],
+    [isLive ? '总收入 (Gross)' : '沙盒总收入 (Gross)', usd(rev.grossCents)],
+    [isLive ? '净收入 (Net)' : '沙盒净收入 (Net)', usd(rev.netCents)],
     ['已支付订单', number(rev.paidCount)],
     ['已退款订单', `${number(rev.refundCount)} (${usd(rev.refundCents)})`],
   ]) {
@@ -416,7 +418,12 @@ function shopView(data) {
   const modeNotice = group(
     'card',
     el('h2', '支付适配器状态'),
-    el('p', `当前模式：${data.mode || 'disabled'}（仅允许 disabled / mock / sandbox，禁止真实收款）。商品默认下架，全部玩具默认免费开放。`),
+    el(
+      'p',
+      isLive
+        ? `当前模式：${modeLabel}（已接入 Waffo Pancake 正式环境，用户可真实下单付款；真实订单退款请在 Waffo Dashboard 操作，Webhook 会自动回收权益）。`
+        : `当前模式：${modeLabel}（未开启真实收款）。在「玩具权限」全局锁定对应捏捏并上架包含它的商品后，前台会自动弹出购买解锁窗口。`
+    ),
   );
 
   const productRows = (data.products || []).map(p => {
@@ -426,7 +433,7 @@ function shopView(data) {
       window.scrollTo(0, 0);
     }));
 
-    const toggleBtn = button(p.active ? '下架' : '上架(沙盒)', () => {
+    const toggleBtn = button(p.active ? '下架' : (isLive ? '上架' : '上架(沙盒)'), () => {
       run(async () => {
         await api('admin/product', { sku: p.sku, amountCents: p.amountCents, active: !p.active });
         await load(`已${p.active ? '下架' : '上架'} ${p.sku}`);
@@ -459,7 +466,8 @@ function shopView(data) {
   );
 
   const orderRows = (data.orders || []).map(o => {
-    const canRefund = o.status === 'paid';
+    const isLiveOrder = o.provider === 'pancake_live';
+    const canRefund = o.status === 'paid' && !isLiveOrder;
     const act = canRefund
       ? button('沙盒撤销/退款', () => {
           const modal = $('confirm');
@@ -475,7 +483,7 @@ function shopView(data) {
           };
           modal.showModal();
         }, 'danger')
-      : el('small', '—');
+      : el('small', isLiveOrder && o.status === 'paid' ? '在 Waffo 后台退款' : '—');
     return [
       group('name', el('strong', o.orderId.slice(0, 8)), el('small', o.sku)),
       o.username || '—',
@@ -491,7 +499,7 @@ function shopView(data) {
   next.disabled = !data.more;
   const ordersCard = group(
     'card',
-    el('h2', '沙盒订单记录'),
+    el('h2', isLive ? '订单记录' : '沙盒订单记录'),
     table(['订单 / SKU', '用户', '金额', '状态', '时间 (UTC)', '操作'], orderRows),
     group('pager', prev, `第 ${shopPage} 页`, next),
   );

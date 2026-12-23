@@ -1,5 +1,5 @@
 // Waffo Pancake payment adapter powered by the official @waffo/pancake-ts SDK.
-// Strictly TEST/SANDBOX or local MOCK only — live/production charges remain blocked until explicitly enabled.
+// Supports disabled (default), mock (local tests), sandbox (Test Mode), and live (Production).
 // Official skill / reference: https://pancake.waffo.ai/skill & https://docs.waffo.ai/
 
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -33,8 +33,12 @@ export function resolvePrivateKey(env = process.env) {
   return '';
 }
 
-export function resolveWebhookPublicKey(env = process.env) {
-  const raw = String(env.WAFFO_WEBHOOK_TEST_PUBLIC_KEY || env.WAFFO_WEBHOOK_PUBLIC_KEY || '').trim();
+export function resolveWebhookPublicKey(env = process.env, mode = 'sandbox') {
+  const envSpecific =
+    mode === 'live'
+      ? env.WAFFO_WEBHOOK_PROD_PUBLIC_KEY
+      : env.WAFFO_WEBHOOK_TEST_PUBLIC_KEY;
+  const raw = String(envSpecific || env.WAFFO_WEBHOOK_PUBLIC_KEY || '').trim();
   if (raw) return raw;
   const b64 = String(env.WAFFO_WEBHOOK_PUBLIC_KEY_BASE64 || '').trim();
   if (b64) return Buffer.from(b64, 'base64').toString('utf8').trim();
@@ -107,15 +111,21 @@ function formatSdkError(err) {
 
 export function createPancake(env = process.env, opts = {}) {
   const rawMode = String(env.PANCAKE_MODE || 'disabled').trim().toLowerCase();
-  if (rawMode === 'live' || rawMode === 'prod' || rawMode === 'production') {
-    throw new Error('live_mode_blocked_in_sandbox_build');
-  }
-  const mode = rawMode === 'sandbox' || rawMode === 'mock' ? rawMode : 'disabled';
+  const mode =
+    rawMode === 'live' || rawMode === 'prod' || rawMode === 'production'
+      ? 'live'
+      : rawMode === 'sandbox' || rawMode === 'mock'
+        ? rawMode
+        : 'disabled';
+  const isLive = mode === 'live';
+  const isRemote = mode === 'sandbox' || mode === 'live';
+  const waffoEnv = isLive ? 'prod' : 'test';
+  const providerName = mode === 'mock' ? 'pancake_mock' : isLive ? 'pancake_live' : 'pancake_sandbox';
   const now = opts.now || (() => Date.now());
 
   const merchantId = String(env.WAFFO_MERCHANT_ID || '').trim();
-  const privateKey = mode === 'sandbox' ? resolvePrivateKey(env) : '';
-  const webhookPublicKey = resolveWebhookPublicKey(env);
+  const privateKey = isRemote ? resolvePrivateKey(env) : '';
+  const webhookPublicKey = resolveWebhookPublicKey(env, mode);
   const storeId = String(env.WAFFO_STORE_ID || DEFAULT_WAFFO_STORE_ID).trim();
   const baseUrl = String(env.WAFFO_BASE_URL || '').trim();
   const successUrlDefault = String(env.WAFFO_SUCCESS_URL || '').trim();
@@ -127,17 +137,18 @@ export function createPancake(env = process.env, opts = {}) {
   );
 
   let client = null;
-  if (mode === 'sandbox' && merchantId && privateKey) {
+  if (isRemote && merchantId && privateKey) {
     client = new WaffoPancake({
       merchantId,
       privateKey,
+      environment: waffoEnv,
       ...(baseUrl ? { baseUrl } : {}),
-      ...(webhookPublicKey ? { webhookPublicKey: { test: webhookPublicKey } } : {}),
+      ...(webhookPublicKey ? { webhookPublicKey: { [waffoEnv]: webhookPublicKey } } : {}),
       ...(opts.fetch ? { fetch: opts.fetch } : {}),
     });
   }
 
-  const enabled = (mode === 'sandbox' && Boolean(client)) || (mode === 'mock' && Boolean(mockSecret));
+  const enabled = (isRemote && Boolean(client)) || (mode === 'mock' && Boolean(mockSecret));
 
   const isLocalHttpUrl = url => /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(url);
 
@@ -187,7 +198,11 @@ export function createPancake(env = process.env, opts = {}) {
       throw new Error('pancake_product_id_missing');
     }
     const resolvedSuccessUrl = String(successUrl || successUrlDefault || '').trim();
-    if (resolvedSuccessUrl && !/^https:\/\//i.test(resolvedSuccessUrl) && !isLocalHttpUrl(resolvedSuccessUrl)) {
+    if (
+      resolvedSuccessUrl &&
+      !/^https:\/\//i.test(resolvedSuccessUrl) &&
+      (isLive || !isLocalHttpUrl(resolvedSuccessUrl))
+    ) {
       throw new Error('invalid_success_url');
     }
 
@@ -233,8 +248,8 @@ export function createPancake(env = process.env, opts = {}) {
     return {
       checkoutId: String(result.sessionId || ''),
       checkoutUrl: result.checkoutUrl,
-      sandbox: true,
-      provider: 'pancake_sandbox',
+      sandbox: !isLive,
+      provider: providerName,
     };
   }
 
@@ -274,7 +289,7 @@ export function createPancake(env = process.env, opts = {}) {
       }
       try {
         payload = client.webhooks.verify(bodyText, sigHeader, {
-          environment: 'test',
+          environment: waffoEnv,
           toleranceMs: 0, // Clock-checked above with injectable `now` for deterministic tests & 45m window.
           ...(webhookPublicKey ? { publicKey: webhookPublicKey } : {}),
         });
@@ -286,8 +301,11 @@ export function createPancake(env = process.env, opts = {}) {
 
     if (!payload || typeof payload !== 'object') throw new Error('invalid_webhook_json');
 
-    // Enforce test/sandbox environment strictly — reject production webhooks in sandbox build.
-    if (payload.mode !== 'test') {
+    // Enforce strict environment isolation: live mode accepts only prod webhooks; sandbox/mock accept only test webhooks.
+    if (isLive && payload.mode !== 'prod') {
+      throw new Error('non_prod_mode_webhook_rejected');
+    }
+    if (!isLive && payload.mode !== 'test') {
       throw new Error('non_test_mode_webhook_rejected');
     }
     if (storeId && payload.storeId && payload.storeId !== storeId) {
@@ -309,12 +327,14 @@ export function createPancake(env = process.env, opts = {}) {
 
     let status;
     let rawAmount;
+    let rawSubtotal = data.listPrice?.subtotal ?? data.subtotal ?? null;
     if (eventType === WebhookEventType.OrderCompleted) {
       status = 'paid';
       rawAmount = data.chargedAmount ?? data.listPrice?.total ?? data.total ?? data.amount;
     } else if (eventType === WebhookEventType.RefundSucceeded) {
       status = 'refunded';
       rawAmount = data.refundedAmount ?? data.originalPayment?.total ?? data.amount ?? data.total;
+      rawSubtotal = data.originalPayment?.subtotal ?? rawSubtotal;
     } else {
       throw new Error(`unsupported_event_type:${eventType}`);
     }
@@ -323,22 +343,27 @@ export function createPancake(env = process.env, opts = {}) {
       typeof data.amountCents === 'number' && Number.isInteger(data.amountCents)
         ? data.amountCents
         : displayAmountToCents(rawAmount);
+    const subtotalCents =
+      rawSubtotal != null && String(rawSubtotal).trim() !== ''
+        ? displayAmountToCents(rawSubtotal)
+        : null;
 
     return {
-      provider: mode === 'mock' ? 'pancake_mock' : 'pancake_sandbox',
+      provider: providerName,
       eventType,
       eventId,
       orderId,
       providerOrderId: String(data.orderId || data.paymentId || ''),
       status,
       amountCents,
+      subtotalCents,
       currency,
-      sandbox: true,
+      sandbox: !isLive,
     };
   }
 
-  async function fetchSandboxOrder(externalOrderId) {
-    if (mode !== 'sandbox' || !client || !externalOrderId) return null;
+  async function fetchOrder(externalOrderId) {
+    if (!isRemote || !client || !externalOrderId) return null;
     const res = await client.graphql.query({
       query: `query ($storeId: String!, $limit: Int) {
         onetimeOrders(storeId: $storeId, limit: $limit) {
@@ -358,7 +383,8 @@ export function createPancake(env = process.env, opts = {}) {
       throw new Error(`pancake_graphql_failed:${res.errors[0].message}`);
     }
     const list = res.data?.onetimeOrders ?? [];
-    const match = list.find(o => o && o.testMode === true && o.orderMerchantExternalId === externalOrderId);
+    const expectedTestMode = !isLive;
+    const match = list.find(o => o && o.testMode === expectedTestMode && o.orderMerchantExternalId === externalOrderId);
     if (!match) return null;
     const parseMoneyCents = money => {
       if (!money || typeof money !== 'object') return null;
@@ -368,7 +394,7 @@ export function createPancake(env = process.env, opts = {}) {
     };
     const statusLower = String(match.status || '').toLowerCase();
     return {
-      provider: 'pancake_sandbox',
+      provider: providerName,
       providerOrderId: String(match.id || ''),
       orderId: externalOrderId,
       currency: String(match.currency || '').trim().toUpperCase(),
@@ -381,11 +407,12 @@ export function createPancake(env = process.env, opts = {}) {
   return {
     mode,
     enabled,
-    sandbox: true,
+    sandbox: !isLive,
     storeId,
     client,
     createCheckout,
     verifyWebhook,
-    fetchSandboxOrder,
+    fetchOrder,
+    fetchSandboxOrder: fetchOrder,
   };
 }

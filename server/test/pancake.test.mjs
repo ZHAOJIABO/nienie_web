@@ -13,14 +13,21 @@ import {
 const TEST_MERCHANT_ID = 'MER_0123456789abcdefghijkl';
 const TEST_PRODUCT_ID = 'PROD_0123456789abcdefghijkl';
 
-test('pancake defaults to disabled with configured store ID and rejects live/prod modes', () => {
+test('pancake defaults to disabled with configured store ID and supports live mode', () => {
   const disabled = createPancake({});
   assert.equal(disabled.mode, 'disabled');
   assert.equal(disabled.enabled, false);
+  assert.equal(disabled.sandbox, true);
   assert.equal(disabled.storeId, DEFAULT_WAFFO_STORE_ID);
-  assert.throws(() => createPancake({ PANCAKE_MODE: 'live' }), /live_mode_blocked_in_sandbox_build/);
-  assert.throws(() => createPancake({ PANCAKE_MODE: 'prod' }), /live_mode_blocked_in_sandbox_build/);
-  assert.throws(() => createPancake({ PANCAKE_MODE: 'production' }), /live_mode_blocked_in_sandbox_build/);
+
+  const liveNoCreds = createPancake({ PANCAKE_MODE: 'live' });
+  assert.equal(liveNoCreds.mode, 'live');
+  assert.equal(liveNoCreds.enabled, false);
+  assert.equal(liveNoCreds.sandbox, false);
+
+  const prodAlias = createPancake({ PANCAKE_MODE: 'production' });
+  assert.equal(prodAlias.mode, 'live');
+  assert.equal(prodAlias.sandbox, false);
 });
 
 test('amount conversion helpers preserve display string semantics', () => {
@@ -239,5 +246,90 @@ test('sandbox mode uses @waffo/pancake-ts authenticated checkout and verifies RS
         },
       }),
     /webhook_timestamp_expired/
+  );
+});
+
+test('live mode enforces HTTPS successUrl, prod webhooks, and rejects test webhooks', async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  });
+  const now = 1766000000000;
+  const fakeFetch = async url => {
+    if (url.endsWith('/v1/actions/auth/issue-session-token')) {
+      return { ok: true, status: 200, async json() { return { data: { token: 'tok_live_jwt', expiresAt: '2026-12-23T18:00:00.000Z' } }; } };
+    }
+    if (url.endsWith('/v1/actions/checkout/create-session')) {
+      return { ok: true, status: 200, async json() { return { data: { sessionId: 'cs_live_1', checkoutUrl: 'https://checkout.waffo.ai/s/cs_live_1' } }; } };
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const live = createPancake(
+    {
+      PANCAKE_MODE: 'live',
+      WAFFO_MERCHANT_ID: TEST_MERCHANT_ID,
+      WAFFO_PRIVATE_KEY: privateKey,
+      WAFFO_WEBHOOK_PROD_PUBLIC_KEY: publicKey,
+      WAFFO_STORE_ID: DEFAULT_WAFFO_STORE_ID,
+      WAFFO_PRODUCT_MAP: JSON.stringify({ fruit: TEST_PRODUCT_ID }),
+      WAFFO_SUCCESS_URL: 'https://nienie.appbobo.cn/#shop-success',
+    },
+    { fetch: fakeFetch, now: () => now }
+  );
+
+  assert.equal(live.mode, 'live');
+  assert.equal(live.sandbox, false);
+  assert.equal(live.enabled, true);
+
+  // Local HTTP successUrl must be rejected in live mode
+  await assert.rejects(
+    () => live.createCheckout({ orderId: 'ORD_live_bad', sku: 'fruit', name: 'Fruit', amountCents: 399, successUrl: 'http://127.0.0.1:8787/#shop-success' }),
+    /invalid_success_url/
+  );
+
+  const checkout = await live.createCheckout({
+    orderId: 'ORD_live_1',
+    sku: 'fruit',
+    name: 'Fruit Collection',
+    amountCents: 399,
+    buyerIdentity: 'user:7',
+  });
+  assert.equal(checkout.provider, 'pancake_live');
+  assert.equal(checkout.sandbox, false);
+
+  // Live mode accepts mode: "prod" webhook (including MoR sales tax on top of subtotal)
+  const prodPayload = JSON.stringify({
+    id: 'evt_live_1',
+    eventId: 'evt_live_1',
+    eventType: 'order.completed',
+    mode: 'prod',
+    storeId: DEFAULT_WAFFO_STORE_ID,
+    data: {
+      orderMerchantExternalId: 'ORD_live_1',
+      orderId: 'ORD_waffo_live_1',
+      chargedAmount: '4.35',
+      listPrice: { subtotal: '3.99', total: '4.35', taxAmount: '0.36' },
+      currency: 'USD',
+    },
+  });
+  const prodSig = crypto.sign('RSA-SHA256', Buffer.from(`${now}.${prodPayload}`, 'utf8'), privateKey).toString('base64');
+  const parsed = await live.verifyWebhook({
+    rawBody: Buffer.from(prodPayload, 'utf8'),
+    headers: { 'x-waffo-signature': `t=${now},v1=${prodSig}`, 'x-waffo-event': 'order.completed' },
+  });
+  assert.equal(parsed.provider, 'pancake_live');
+  assert.equal(parsed.sandbox, false);
+  assert.equal(parsed.status, 'paid');
+  assert.equal(parsed.subtotalCents, 399);
+  assert.equal(parsed.amountCents, 435);
+
+  // Live mode must reject test-mode webhooks
+  const testPayload = prodPayload.replace('"prod"', '"test"');
+  const testSig = crypto.sign('RSA-SHA256', Buffer.from(`${now}.${testPayload}`, 'utf8'), privateKey).toString('base64');
+  await assert.rejects(
+    () => live.verifyWebhook({ rawBody: Buffer.from(testPayload, 'utf8'), headers: { 'x-waffo-signature': `t=${now},v1=${testSig}` } }),
+    /non_prod_mode_webhook_rejected/
   );
 });

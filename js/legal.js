@@ -92,6 +92,7 @@ function renderTab(tab, cfg) {
 
   const banner = buildTodoBanner(cfg);
   if (banner) container.append(banner);
+  const isLive = cfg.shopMode === 'live';
 
   if (tab === 'pricing') {
     const grid = el('div', null, 'pricing-grid');
@@ -110,7 +111,9 @@ function renderTab(tab, cfg) {
       section('Billing, Taxes & Delivery', null, [
         'Billing model: 100% one-time digital purchases (USD). Applicable sales tax / VAT is calculated and shown transparently at checkout by our Merchant of Record (Waffo Pancake).',
         'Instant delivery: Purchased packs unlock immediately on your Crispy Squishy account as soon as payment completes.',
-        'Current launch status: All playable squishies are currently open for free preview while live checkout is being reviewed; no real charges are processed until live billing is enabled.',
+        isLive
+          ? 'Checkout status: Live one-time checkout is active via Waffo Pancake (Merchant of Record).'
+          : 'Current launch status: All playable squishies are currently open for free preview while live checkout is being configured; no real charges are processed until live billing is enabled.',
         `Questions or refund requests: Contact ${emailLabel} within 14 days of purchase (see Refund Policy for full details).`,
       ])
     );
@@ -131,8 +134,14 @@ function renderTab(tab, cfg) {
         'Server logs & rate limiting: standard HTTP request metadata (including IP address for short-lived abuse/rate limiting).',
       ]),
       section('Payments & Third-Party Services', [
-        'Currently, all playable squishy toys and DIY Studio features on this site are free to access, and live commercial checkout is not enabled.',
-        'When optional one-time digital purchases are enabled in the future through a Merchant of Record (such as Waffo Pancake), payment details, billing addresses, and tax invoices will be processed directly on the Merchant of Record hosted checkout. We will never collect or store your full credit card numbers.',
+        isLive
+          ? 'Optional one-time digital purchases are processed directly on hosted checkout by our Merchant of Record (Waffo Pancake). Payment card details, billing addresses, and tax invoices are handled by Waffo Pancake; we never collect or store your full credit card numbers.'
+          : 'Currently, all playable squishy toys and DIY Studio features on this site are free to access, and live commercial checkout is not enabled.',
+        ...(isLive
+          ? []
+          : [
+              'When optional one-time digital purchases are enabled through our Merchant of Record (Waffo Pancake), payment details, billing addresses, and tax invoices will be processed directly on the Merchant of Record hosted checkout. We will never collect or store your full credit card numbers.',
+            ]),
         '3D graphics runtime assets (Three.js) may be loaded via public CDN (jsDelivr).',
       ]),
       section('Data Retention & Deletion', [
@@ -156,7 +165,9 @@ function renderTab(tab, cfg) {
       ]),
       section('Pricing, Billing & Digital Purchases', [
         'Paid packs are offered as optional one-time digital purchases (single unlocks, themed collections, DIY Studio, or Ultimate Collection) bound permanently to your account, with no automatic recurring subscriptions. Prices and included items are listed on the Pricing tab and shown clearly before checkout.',
-        'At present, live commercial checkout is not active and all available toys are free to play while payment onboarding is under review.',
+        ...(isLive
+          ? ['Payments and applicable sales tax / VAT are processed by our Merchant of Record, Waffo Pancake.']
+          : ['At present, live commercial checkout is not active and all available toys are free to play while payment onboarding is being configured.']),
       ]),
       section('Refunds, Disclaimers & Changes', [
         'Refund eligibility and cancellation details are governed by our Refund Policy (available on the Refund Policy tab).',
@@ -168,11 +179,17 @@ function renderTab(tab, cfg) {
 
   if (tab === 'refunds') {
     container.append(
-      section('Current Billing Status', [
-        `Effective date: ${dateLabel}. Live paid checkout is currently disabled on Crispy Squishy. No real money charges are processed on this site right now.`,
-      ]),
+      ...(isLive
+        ? []
+        : [
+            section('Current Billing Status', [
+              `Effective date: ${dateLabel}. Live paid checkout is currently disabled on Crispy Squishy. No real money charges are processed on this site right now.`,
+            ]),
+          ]),
       section('Refund Policy for One-Time Digital Purchases', [
-        'Once optional one-time digital unlocks are enabled via our Merchant of Record (Waffo Pancake):',
+        isLive
+          ? `Effective date: ${dateLabel}. Optional one-time digital unlocks are processed by our Merchant of Record (Waffo Pancake):`
+          : 'Once optional one-time digital unlocks are enabled via our Merchant of Record (Waffo Pancake):',
       ], [
         'All purchases are one-time digital entitlements bound to your Crispy Squishy account (no automatic recurring subscriptions).',
         'Duplicate charges, accidental purchases, or technical issues where an unlocked item fails to activate on your account are eligible for a full refund.',
@@ -180,7 +197,7 @@ function renderTab(tab, cfg) {
         'Where required by local consumer protection law (such as EU/UK statutory rights) or Merchant of Record buyer protection policies, those rules apply in full.',
       ]),
       section('How to Request a Refund', [
-        `Send your order ID, purchase date, and Crispy Squishy username to ${emailLabel}. You may also use the Merchant of Record receipt/consumer portal link included in your payment confirmation email once live checkout is enabled.`,
+        `Send your order ID, purchase date, and Crispy Squishy username to ${emailLabel}. You may also use the Merchant of Record receipt/consumer portal link included in your payment confirmation email.`,
       ])
     );
     return container;
@@ -194,7 +211,12 @@ function renderTab(tab, cfg) {
     ['Operator', operatorLabel],
     ['Support Email', emailLabel],
     ['Effective Date', dateLabel],
-    ['Commerce Status', 'Free to play — live paid checkout is pending Merchant of Record review'],
+    [
+      'Commerce Status',
+      isLive
+        ? 'Live — optional one-time digital unlocks processed via Waffo Pancake (Merchant of Record)'
+        : 'Free to play — live paid checkout is not currently active',
+    ],
   ];
   for (const [k, v] of rows) {
     dl.append(el('dt', k));
@@ -224,7 +246,7 @@ export function mountLegal(configOrPromise) {
   const home = document.querySelector('#home');
   if (!home || document.querySelector('.legal-footer')) return;
 
-  let cfg = { operator: '', supportEmail: '', effectiveDate: '', siteUrl: '' };
+  let cfg = { operator: '', supportEmail: '', effectiveDate: '', siteUrl: '', shopMode: 'disabled' };
   let activeTab = 'privacy';
 
   // Footer
@@ -334,6 +356,7 @@ export function mountLegal(configOrPromise) {
           supportEmail: clean(resolved.supportEmail),
           effectiveDate: clean(resolved.effectiveDate),
           siteUrl: clean(resolved.siteUrl),
+          shopMode: clean(resolved.shopMode) || 'disabled',
         };
       }
     })

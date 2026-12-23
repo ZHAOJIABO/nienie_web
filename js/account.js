@@ -9,11 +9,15 @@ const messages = {
     network: 'Can’t connect to the game server. Please retry.', denied: 'This toy is locked for your account.',
     failed: 'Couldn’t save this play.', invalid: 'Check your username and password.', taken: 'That username is already taken.',
     limit: 'Too many attempts. Try again later.', language: 'Language', checking: 'Checking access…',
-    shop: 'Collections & Shop (Sandbox)', shopEmpty: 'All squishies are currently free to play. Paid packs are not yet enabled.',
-    shopLogin: 'Sign in to preview packs or run a sandbox test checkout.', shopBuy: 'Test Checkout', shopOwned: 'Owned',
-    shopUnavailable: 'Payment sandbox is not configured yet.', shopOrders: 'Recent orders',
+    shop: 'Collections & Shop (Sandbox)', shopLive: 'Collections & Shop',
+    shopEmpty: 'All squishies are currently free to play. Paid packs are not yet enabled.',
+    shopLogin: 'Sign in to preview packs or run a sandbox test checkout.',
+    shopLoginLive: 'Sign in to buy packs and keep your permanent unlocks.',
+    shopBuy: 'Test Checkout', shopBuyLive: 'Buy Now', shopOwned: 'Owned',
+    shopUnavailable: 'Checkout is not configured yet.', shopOrders: 'Recent orders',
     shopSandboxNote: 'Sandbox mode only — live billing is disabled.',
-    shopSync: 'Sync sandbox payment', shopSynced: 'Payment confirmed! Entitlement unlocked.', shopStillPending: 'Order is still pending in sandbox.',
+    shopLiveNote: 'One-time digital purchase · permanent unlock, no auto-renewal.',
+    shopSync: 'Refresh payment status', shopSynced: 'Payment confirmed! Entitlement unlocked.', shopStillPending: 'Order is still waiting for confirmation.',
     unlockTitle: 'Unlock Squishy', unlockSubtitle: 'One-time purchase · permanent access, no recurring subscription.',
     unlockChoosePack: 'Choose a pack that includes this squishy:', unlockRecommended: 'Best match',
     unlockItemsCount: '{n} squishies', unlockAction: 'Unlock {price}', unlockBuyCta: 'Unlock now',
@@ -29,11 +33,15 @@ const messages = {
     available: '可玩', locked: '未解锁', diy: 'DIY 工坊', loading: '加载中…', retry: '重试',
     network: '无法连接游戏服务器，请重试。', denied: '当前账号尚未解锁这只玩具。', failed: '本次记录保存失败。',
     invalid: '请检查用户名和密码。', taken: '该用户名已被使用。', limit: '尝试次数过多，请稍后再试。', language: '语言', checking: '正在检查权限…',
-    shop: '收藏礼包（沙盒预览）', shopEmpty: '当前所有捏捏均免费开放，付费礼包尚未上架。',
-    shopLogin: '登录后可查看已购权益或体验沙盒结账。', shopBuy: '沙盒测试购买', shopOwned: '已拥有',
-    shopUnavailable: '支付沙盒尚未配置，当前仅预览。', shopOrders: '订单记录',
+    shop: '收藏礼包（沙盒预览）', shopLive: '收藏礼包',
+    shopEmpty: '当前所有捏捏均免费开放，付费礼包尚未上架。',
+    shopLogin: '登录后可查看已购权益或体验沙盒结账。',
+    shopLoginLive: '登录后即可购买礼包并永久保存已解锁权益。',
+    shopBuy: '沙盒测试购买', shopBuyLive: '立即购买', shopOwned: '已拥有',
+    shopUnavailable: '支付暂未配置，请稍后再试。', shopOrders: '订单记录',
     shopSandboxNote: '仅沙盒测试模式，未开启真实收款。',
-    shopSync: '刷新沙盒支付状态', shopSynced: '支付已确认！永久权益已解锁。', shopStillPending: '订单在沙盒中仍为待支付状态。',
+    shopLiveNote: '一次性买断 · 永久解锁，无自动续费。',
+    shopSync: '刷新支付状态', shopSynced: '支付已确认！永久权益已解锁。', shopStillPending: '订单正在等待支付确认，请稍后再试。',
     unlockTitle: '解锁这只捏捏', unlockSubtitle: '一次性买断 · 永久解锁，无自动续费。',
     unlockChoosePack: '选择包含此捏捏的礼包即可立即解锁：', unlockRecommended: '推荐',
     unlockItemsCount: '含 {n} 款捏捏', unlockAction: '{price} 解锁', unlockBuyCta: '立即解锁',
@@ -411,12 +419,13 @@ export function createAccount(toast) {
     }
 
     if (shopState) {
+      const isLive = shopState.mode === 'live';
       const activeProducts = (shopState.products || []).filter(p => p.active);
       const orders = shopState.orders || [];
       if (activeProducts.length || orders.length) {
-        content.append(element('h3', copy.shop));
-        content.append(element('p', copy.shopSandboxNote));
-        if (!username && activeProducts.length) content.append(element('p', copy.shopLogin));
+        content.append(element('h3', isLive ? copy.shopLive : copy.shop));
+        content.append(element('p', isLive ? copy.shopLiveNote : copy.shopSandboxNote));
+        if (!username && activeProducts.length) content.append(element('p', isLive ? copy.shopLoginLive : copy.shopLogin));
         for (const p of activeProducts) {
           const card = element('div', '', 'pack-card');
           const top = element('div', '', 'pack-top');
@@ -428,7 +437,7 @@ export function createAccount(toast) {
           if (p.owned) {
             top.append(info, element('strong', copy.shopOwned));
           } else {
-            const btn = action(copy.shopBuy, () => startSandboxCheckout(p.sku), 'primary');
+            const btn = action(isLive ? copy.shopBuyLive : copy.shopBuy, () => startSandboxCheckout(p.sku), 'primary');
             if (!shopState.checkoutEnabled) btn.disabled = true;
             top.append(info, btn);
           }
@@ -440,7 +449,7 @@ export function createAccount(toast) {
         }
         if (orders.length) {
           content.append(element('h3', copy.shopOrders));
-          if (shopState.mode === 'sandbox' && orders.some(o => o.status === 'pending')) {
+          if ((shopState.mode === 'sandbox' || shopState.mode === 'live') && orders.some(o => o.status === 'pending')) {
             content.append(element('div', '', 'account-row'));
             content.lastChild.append(action(copy.shopSync, () => syncSandboxOrders(false)));
           }

@@ -216,7 +216,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       operator: String(env.LEGAL_OPERATOR || '').trim(),
       supportEmail: String(env.SUPPORT_EMAIL || '').trim(),
       effectiveDate: String(env.LEGAL_EFFECTIVE_DATE || '').trim(),
-      sandbox: true,
+      sandbox: Boolean(pancake.sandbox),
       shopMode: pancake.mode,
     };
   }

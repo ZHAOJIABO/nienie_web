@@ -263,7 +263,7 @@ export function getShopPayload(store, session, pancake) {
         .all(userId)
     : [];
   return {
-    sandbox: true,
+    sandbox: Boolean(pancake.sandbox),
     mode: pancake.mode,
     checkoutEnabled: pancake.enabled,
     products: productRows.map(r => formatProduct(r, ownedSet)),
@@ -293,7 +293,7 @@ export async function createCheckoutOrder(store, session, body, pancake, now) {
         orderId: existing.id,
         checkoutUrl: existing.checkout_url,
         status: existing.status,
-        sandbox: true,
+        sandbox: existing.provider !== 'pancake_live',
       },
     };
   }
@@ -351,7 +351,7 @@ export async function createCheckoutOrder(store, session, body, pancake, now) {
       orderId,
       checkoutUrl: checkout.checkoutUrl,
       status: 'pending',
-      sandbox: true,
+      sandbox: Boolean(pancake.sandbox),
     },
   };
 }
@@ -394,7 +394,13 @@ export async function handleShopWebhook(store, headers, rawBody, pancake, now) {
       db.exec('ROLLBACK');
       return { status: 400, error: 'currency_mismatch' };
     }
-    if (event.status === 'paid' && event.amountCents !== Number(order.amount_cents)) {
+    const expectedCents = Number(order.amount_cents);
+    // MoR checkout may add sales tax/VAT on top of list price: accept exact subtotal match, or charged >= list when subtotal absent.
+    const amountMatches =
+      event.subtotalCents != null
+        ? event.subtotalCents === expectedCents
+        : event.amountCents === expectedCents || (event.provider === 'pancake_live' && event.amountCents >= expectedCents);
+    if (event.status === 'paid' && !amountMatches) {
       db.exec('ROLLBACK');
       return { status: 400, error: 'amount_mismatch' };
     }
@@ -437,25 +443,27 @@ export async function handleShopWebhook(store, headers, rawBody, pancake, now) {
 
 export async function syncPendingOrdersFromSandbox(store, session, pancake, now) {
   if (!session || session.kind !== 'user' || !session.userId) return { synced: 0 };
-  if (!pancake || pancake.mode !== 'sandbox' || typeof pancake.fetchSandboxOrder !== 'function') {
+  const fetcher = pancake?.fetchOrder || pancake?.fetchSandboxOrder;
+  if (!pancake || (pancake.mode !== 'sandbox' && pancake.mode !== 'live') || typeof fetcher !== 'function') {
     return { synced: 0 };
   }
+  const targetProvider = pancake.mode === 'live' ? 'pancake_live' : 'pancake_sandbox';
   const db = store.db;
   const pending = db
     .prepare(
       `SELECT o.*, p.toy_ids
          FROM orders o JOIN products p ON p.sku = o.sku
-        WHERE o.user_id = ? AND o.status = 'pending' AND o.provider = 'pancake_sandbox'
+        WHERE o.user_id = ? AND o.status = 'pending' AND o.provider = ?
         ORDER BY o.created_at DESC
         LIMIT 10`
     )
-    .all(session.userId);
+    .all(session.userId, targetProvider);
 
   let synced = 0;
   for (const order of pending) {
     let remote;
     try {
-      remote = await pancake.fetchSandboxOrder(order.id);
+      remote = await fetcher(order.id);
     } catch {
       continue;
     }
@@ -524,7 +532,7 @@ export function adminShopOverview(store, page, pancake) {
   const refundCents = Number(refunded.total);
 
   return {
-    sandbox: true,
+    sandbox: Boolean(pancake.sandbox),
     mode: pancake.mode,
     checkoutEnabled: pancake.enabled,
     products,
@@ -646,6 +654,10 @@ export function adminSandboxRefund(store, body, now) {
     if (order.status !== 'paid') {
       db.exec('ROLLBACK');
       return 'order_not_refundable';
+    }
+    if (order.provider === 'pancake_live') {
+      db.exec('ROLLBACK');
+      return 'live_order_refund_in_waffo';
     }
     db.prepare("UPDATE orders SET status = 'refunded', refunded_at = ? WHERE id = ?").run(now, orderId);
     db.prepare(
