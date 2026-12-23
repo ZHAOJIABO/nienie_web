@@ -162,6 +162,7 @@ async function cmdSyncProducts(client, storeId, flags) {
         continue;
       }
 
+      const safeSku = String(row.sku).replace(/[^A-Za-z0-9_-]/g, '-');
       const { product } = await client.onetimeProducts.create(
         {
           storeId,
@@ -180,7 +181,7 @@ async function cmdSyncProducts(client, storeId, flags) {
             kind: row.kind,
           },
         },
-        { idempotencyKey: `crispy-squishy-${storeId}-${row.sku}` }
+        { idempotencyKey: `cs-${storeId.slice(-8)}-${safeSku}`.slice(0, 64) }
       );
 
       store.db
