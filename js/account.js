@@ -407,19 +407,6 @@ export function createAccount(toast) {
     }
     return false;
   }
-  function areAllFreeTrialsExhausted() {
-    const trials = profile?.trials || {};
-    const trialEntries = Object.entries(trials);
-    const owned = new Set(shopState?.ownedToyIds || []);
-    const allowed = Array.isArray(profile?.allowed) ? profile.allowed : [];
-    const anyTrialLeft = trialEntries.some(([, info]) => !info?.consumed);
-    if (anyTrialLeft) return false;
-    // Free non-trial toys (excluding toys the user already purchased)
-    const anyFreeNonTrial = allowed.some(id => !trials[id] && !owned.has(id));
-    if (anyFreeNonTrial) return false;
-    // Trigger full store when there were trial toys (all now consumed) OR zero free toys exist at all
-    return trialEntries.length > 0 || allowed.length < toys.size;
-  }
   function selectContextualOffers(activeProducts, toyId) {
     const matching = activeProducts.filter(p => Array.isArray(p.toyIds) && p.toyIds.includes(toyId));
     const single = matching.find(p => p.kind === 'single' || (p.sku === 'diy' && toyId === 'diy')) || null;
@@ -571,7 +558,7 @@ export function createAccount(toast) {
       : !!profile?.allowed?.includes(toyId);
 
     const activeProducts = (shopState?.products || []).filter(p => p.active);
-    const showFullStore = !unlocked && (forceFullStore || (!isResetGate && areAllFreeTrialsExhausted()));
+    const showFullStore = !unlocked && Boolean(forceFullStore);
 
     if (unlocked) {
       title.textContent = copy.unlockReadyTitle;
