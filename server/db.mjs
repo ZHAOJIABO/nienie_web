@@ -58,6 +58,12 @@ CREATE TABLE IF NOT EXISTS trial_progress (
   PRIMARY KEY (owner_key, toy_id)
 );
 CREATE INDEX IF NOT EXISTS idx_trial_owner ON trial_progress(owner_key);
+
+CREATE TABLE IF NOT EXISTS trial_toys (
+  toy_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  updated_at INTEGER NOT NULL
+);
 `;
 
 export class Store {
@@ -262,6 +268,39 @@ export class Store {
       )
       .run(ownerKey, toyId, clamped, consumedNow, now);
     return this.getTrialProgress(ownerKey, toyId);
+  }
+
+  // ── 可配置的免费单次试玩名单 ────────────────────────────
+  initDefaultTrialToys(defaultToyIds, now) {
+    const count = this.db.prepare('SELECT COUNT(*) AS n FROM trial_toys').get().n;
+    if (count > 0) return;
+    const stmt = this.db.prepare(
+      'INSERT OR IGNORE INTO trial_toys (toy_id, enabled, updated_at) VALUES (?, 1, ?)'
+    );
+    for (const id of defaultToyIds) stmt.run(id, now);
+  }
+
+  isTrialToyEnabled(toyId) {
+    const row = this.db.prepare('SELECT enabled FROM trial_toys WHERE toy_id = ?').get(toyId);
+    return Boolean(row && Number(row.enabled) === 1);
+  }
+
+  listEnabledTrialToys() {
+    return this.db
+      .prepare('SELECT toy_id FROM trial_toys WHERE enabled = 1 ORDER BY toy_id ASC')
+      .all()
+      .map(r => r.toy_id);
+  }
+
+  setTrialToy(toyId, enabled, now) {
+    this.db
+      .prepare(
+        `INSERT INTO trial_toys (toy_id, enabled, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(toy_id)
+         DO UPDATE SET enabled = excluded.enabled, updated_at = excluded.updated_at`
+      )
+      .run(toyId, enabled ? 1 : 0, now);
   }
 
   // ── 授权规则 ──────────────────────────────────────────

@@ -1027,6 +1027,7 @@ const _up = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3();
 const fingerMat = new THREE.MeshPhysicalMaterial({ color: 0xffe3d6, transparent: true, opacity: 0.42, roughness: 0.25, depthWrite: false });
 const plateMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.08, depthWrite: false, side: THREE.DoubleSide });
 let squeezeCount = 0;
+let trialNonWaxPresses = 0;
 const showHand = false;          // 手指和压板只参与物理，不画出来
 
 function setRay(e) {
@@ -1145,6 +1146,13 @@ function onDown(e) {
   }
   canvas.style.cursor = 'grabbing';
   squeezeCount++;
+  if (playing && !TOYS[toyName]?.wax && typeof account !== 'undefined' && account?.isTrialOnly(toyName)) {
+    trialNonWaxPresses++;
+    // 无蜡壳款式（球皮/气泡水/小猫/蛋糕/史莱姆等）：每次有效按压累计 10%，满 6 次（60%）记为完成免费体验
+    const nonWaxPct = Math.min(100, trialNonWaxPresses * 10);
+    account.reportProgress(toyName, nonWaxPct);
+    updateResetButtonUi();
+  }
   navigator.vibrate?.(8);
   const snd = TOYS[toyName].sound;
   const pan = worldToPan(hit.point.x, hit.point.y, hit.point.z);
@@ -4052,6 +4060,7 @@ syncDiyToyConfig();
 
 function loadToy(name) {
   const toy = TOYS[name]; toyName = name;
+  trialNonWaxPresses = 0;
   sfx.kit = toy.soap ? 'soap' : toy.beads ? 'beads' : toy.fluid ? 'slime' : toy.fizz ? 'fizz' : 'wax';
   for (const f of fingers) scene.remove(f.mesh);
   fingers.length = 0; touches.clear(); controls.enabled = true;
@@ -4265,7 +4274,13 @@ function clearTrialSnapshot(id) {
 }
 
 function restoreTrialSnapshot(id) {
-  if (!id || !TOYS[id]?.wax || !account.isTrialOnly(id)) return false;
+  if (!id || !account.isTrialOnly(id)) return false;
+  const serverTrial = account.getTrialInfo(id);
+  if (!TOYS[id]?.wax) {
+    // 无蜡壳款式：恢复已累计的按压进度
+    if (serverTrial?.maxPct) trialNonWaxPresses = Math.ceil(serverTrial.maxPct / 10);
+    return false;
+  }
   let snap;
   try {
     const raw = localStorage.getItem(toySnapKey(id));
@@ -4321,7 +4336,6 @@ function restoreTrialSnapshot(id) {
   }
   // 服务端已记录该款试玩已消耗但本地快照丢失（例如换浏览器/清缓存登录同一账号）：
   // 保留已破碎状态，避免刷新或清缓存绕过 Reset 付费点。
-  const serverTrial = account.getTrialInfo(id);
   if (serverTrial?.consumed) {
     const targetPct = Math.max(serverTrial.maxPct || 60, 60);
     const targetCount = Math.min(WAX.n, Math.ceil((WAX.n * targetPct) / 100));

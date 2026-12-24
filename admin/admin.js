@@ -13,7 +13,7 @@ const pages = {
   overview:['数据概览','今日数据和每日趋势按北京时间 (UTC+8) 统计，活跃身份包含游客。'],
   analytics:['行为分析','近 14 天热门款式、有效游玩时长与次日/7日留存（北京时间）。'],
   shop:['商品与订单','管理可售商品礼包、价格与包含捏捏，查看支付订单与收入统计。'],
-  toys:['玩具默认权限','全局规则适用于游客和未单独配置的用户。恢复默认将移除全局规则。'],
+  toys:['玩具默认权限','全局规则适用于游客和未单独配置的用户：可单独设为「免费体验 1 次」「永久免费」或「收费锁定」。'],
   users:['用户管理','展示全部注册用户，支持搜索、一键开通全套捏捏权限或按单款精细调整。'],
   audit:['审计日志','最近的权限变更记录，时间均为北京时间。'],
 };
@@ -160,19 +160,39 @@ function overview(data) {
   return [metrics,group('panels',group('card',el('h2','每日游玩次数'),data.days.length ? chart : el('p','暂无数据','empty')),ranks)];
 }
 function badge(value) {
+  if (value === 'trial') return el('span', '免费体验 1 次', 'badge trial');
   return el('span',value === null ? '恢复默认' : value ? '允许' : '禁用', 'badge' + (value === null ? ' neutral' : value ? '' : ' off'));
 }
-function change(username,toyId,allowed) {
+function toyModeBadge(t) {
+  if (t.mode === 'trial') return el('span', '免费体验 1 次', 'badge trial');
+  if (t.mode === 'disabled') return el('span', '收费锁定', 'badge off');
+  return el('span', '永久免费', 'badge');
+}
+function change(username,toyId,allowed,trial = undefined) {
   const modal = $('confirm');
-  const action = allowed === null ? '恢复默认' : allowed ? '允许' : '禁用';
+  const isTrial = trial === true;
+  const action = isTrial
+    ? '免费体验 1 次'
+    : allowed === null
+      ? '恢复默认'
+      : allowed
+        ? (username ? '允许' : '永久免费')
+        : (username ? '禁用' : '收费锁定');
   $('question').textContent = '确认修改权限？';
   $('impact').textContent = `${username ? '用户 '+username : '全局默认权限'} · ${toy(toyId)}（${toyId}）将设为「${action}」。` +
-    (username ? allowed === null ? '此用户将跟随全局规则。' : '此规则优先于全局设置。' : '影响游客及所有没有个人规则的用户。');
+    (username
+      ? (allowed === null ? '此用户将跟随全局规则。' : '此规则优先于全局设置。')
+      : isTrial
+        ? '未购用户可免费完整体验 1 次（碎裂达到 60% 或深度按压后消耗），点击 Reset 重置或重新制作时引导购买。'
+        : '影响游客及所有没有个人规则/未购买该款的用户。');
   modal.returnValue = '';
   modal.onclose = () => {
     if (modal.returnValue !== 'ok') return;
     run(async () => {
-      await api('admin/rule',{username,toyId,allowed});
+      const payload = isTrial
+        ? { username: null, toyId, trial: true }
+        : { username, toyId, allowed };
+      await api('admin/rule', payload);
       await load('已更新权限：'+toy(toyId)+' · '+action);
     });
   };
@@ -199,21 +219,42 @@ function changeAll(username, allowed) {
   modal.showModal();
 }
 function permissions(toys, username = null) {
+  if (!username) {
+    const trialCount = toys.filter(t => t.mode === 'trial').length;
+    const freeCount = toys.filter(t => t.mode === 'unlimited').length;
+    const lockCount = toys.filter(t => t.mode === 'disabled').length;
+    const summary = group(
+      'section-head',
+      el('h2', `全部捏捏（${toys.length} 款）`),
+      el('p', `当前：免费体验 1 次 ${trialCount} 款 · 永久免费 ${freeCount} 款 · 收费锁定 ${lockCount} 款`),
+    );
+    const rows = toys.map(t => {
+      const actions = group('actions');
+      const bTrial = button('免费体验1次', () => change(null, t.toyId, true, true), t.mode === 'trial' ? 'primary' : '');
+      bTrial.disabled = t.mode === 'trial';
+      const bFree = button('永久免费', () => change(null, t.toyId, true), '');
+      bFree.disabled = t.mode === 'unlimited';
+      const bLock = button('收费锁定', () => change(null, t.toyId, false), 'danger');
+      bLock.disabled = t.mode === 'disabled';
+      actions.append(bTrial, bFree, bLock);
+      const nameCell = group('inline', toyThumb(t.toyId), group('name', el('strong', toy(t.toyId)), el('small', t.toyId)));
+      return [nameCell, number(t.count), toyModeBadge(t), actions];
+    });
+    return group('card', summary, table(['玩具', '游玩次数', '当前模式', '切换模式'], rows));
+  }
   const rows = toys.map(t => {
     const actions = group('actions');
     for (const [label,value] of [['授权',true],['禁用',false],['恢复默认',null]]) {
       const b = button(label,()=>change(username,t.toyId,value),value === false ? 'danger' : '');
-      b.disabled = username !== null && t.override === value;
+      b.disabled = t.override === value;
       actions.append(b);
     }
     const row = [group('name',el('strong',toy(t.toyId)),el('small',t.toyId)),number(t.count)];
-    if (username) {
-      const src = t.override !== null ? '个人规则' : t.owned ? '已购权益' : '跟随全局';
-      row.push(time(t.lastPlayedAt), src);
-    }
+    const src = t.override !== null ? '个人规则' : t.owned ? '已购权益' : '跟随全局';
+    row.push(time(t.lastPlayedAt), src);
     return [...row,badge(t.allowed),actions];
   });
-  return group('card',table(['玩具','游玩次数',...(username ? ['最近游玩','规则来源'] : []),'生效权限','权限操作'],rows));
+  return group('card',table(['玩具','游玩次数','最近游玩','规则来源','生效权限','权限操作'],rows));
 }
 function users(data) {
   const form = el('form',null,'search');

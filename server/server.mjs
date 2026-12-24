@@ -210,6 +210,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
   } catch {}
   const store = new Store(dbPath);
   const baseToys = createCatalog(resolvedRoot);
+  store.initDefaultTrialToys(FREE_TRIAL_TOYS, now());
   initAnalytics(store);
   initShop(store, baseToys(), now());
   const pancake = customPancake || createPancake(env, { now });
@@ -229,10 +230,8 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     };
   }
 
-  const trialSet = new Set(FREE_TRIAL_TOYS);
-
   function isTrialToy(toyId) {
-    return trialSet.has(toyId);
+    return store.isTrialToyEnabled(toyId);
   }
 
   // 是否拥有该玩具的永久/无限使用权（不含免费单次试玩）
@@ -332,8 +331,9 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     const owner = ownerKey(session);
     const trialMap = new Map(store.listTrialProgress(owner).map(t => [t.toyId, t]));
     const trials = {};
-    for (const id of FREE_TRIAL_TOYS) {
-      if (!baseToys().includes(id)) continue;
+    const validCatalog = new Set(baseToys());
+    for (const id of store.listEnabledTrialToys()) {
+      if (!validCatalog.has(id)) continue;
       if (!isTrialOnly(session, id)) continue;
       const prog = trialMap.get(id);
       const consumed = Boolean(prog && prog.consumedAt != null);

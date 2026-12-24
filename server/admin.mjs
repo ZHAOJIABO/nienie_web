@@ -50,9 +50,21 @@ export function overview(store, catalog, username, now, tzOffsetMs = DEFAULT_TZ_
   const active = db.prepare('SELECT COUNT(DISTINCT owner_key) AS n FROM plays WHERE created_at BETWEEN ? AND ?').get(start,now).n;
   const totals = new Map(db.prepare('SELECT * FROM toy_totals').all().map(r => [r.toy_id,r.total]));
   const { allows } = rulesFor(store, null);
-  const toys = catalog.map(toyId => ({toyId, allowed:allows(toyId), count:totals.get(toyId) || 0}));
+  const trialSet = new Set(store.listEnabledTrialToys());
+  const toys = catalog.map(toyId => {
+    const allowed = allows(toyId);
+    const trial = trialSet.has(toyId);
+    return {
+      toyId,
+      allowed,
+      trial,
+      // 展示用模式：disabled=全局禁用（需购买） | trial=免费体验1次 | unlimited=永久免费
+      mode: !allowed ? 'disabled' : trial ? 'trial' : 'unlimited',
+      count: totals.get(toyId) || 0,
+    };
+  });
   const audit = db.prepare('SELECT * FROM rule_audit ORDER BY id DESC LIMIT 50').all().map(r => ({
-    actor:r.actor, username:r.username, toyId:r.toy_id, allowed:r.allowed === null ? null : !!r.allowed, at:iso(r.created_at),
+    actor:r.actor, username:r.username, toyId:r.toy_id, allowed:r.allowed === null ? null : Number(r.allowed) === 2 ? 'trial' : !!r.allowed, at:iso(r.created_at),
   }));
   return { username, users:db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
     plays:[...totals.values()].reduce((a,b)=>a+b,0), today:days[6].count, active, toys, days, audit };
@@ -121,9 +133,32 @@ export function userDetail(store, catalog, user) {
 }
 
 export function changeRule(store, catalog, actor, body, now) {
-  const { username, toyId, allowed } = body;
-  if (!catalog.includes(toyId) || ![true,false,null].includes(allowed) ||
+  const { username, toyId, allowed, trial } = body;
+  if (!catalog.includes(toyId) ||
       (username !== null && !isValidUsername(username))) return 'invalid_request';
+  // 支持在全局权限中直接设置「免费体验1次」(trial: true) 或开关 trial
+  if (trial !== undefined) {
+    if (username !== null || typeof trial !== 'boolean') return 'invalid_request';
+    if (allowed !== undefined && ![true, false, null].includes(allowed)) return 'invalid_request';
+    const db = store.db;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      store.setTrialToy(toyId, trial, now);
+      if (trial) {
+        // 开启「免费体验 1 次」时若当前被全局禁用，自动放开全局权限（恢复默认/允许）使试玩立即生效
+        const cur = store.getRule('global', '', toyId);
+        if (cur === false) store.deleteRule('global', '', toyId);
+      } else if (allowed !== undefined) {
+        if (allowed === null) store.deleteRule('global', '', toyId);
+        else store.setRule('global', '', toyId, allowed, now);
+      }
+      db.prepare('INSERT INTO rule_audit(actor,username,toy_id,allowed,created_at) VALUES (?,?,?,?,?)')
+        .run(actor, null, toyId, trial ? 2 : (allowed === null || allowed === undefined ? null : Number(allowed)), now);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return;
+  }
+  if (![true,false,null].includes(allowed)) return 'invalid_request';
   const user = username === null ? null : store.findUserByUsername(username);
   if (username !== null && !user) return 'unknown_user';
   const target = [user ? 'user' : 'global', username?.toLowerCase() ?? '', toyId];
@@ -132,6 +167,10 @@ export function changeRule(store, catalog, actor, body, now) {
   try {
     if (allowed === null) store.deleteRule(...target);
     else store.setRule(...target, allowed, now);
+    // 管理员对全局显式点「授权（永久免费）」或「禁用（付费锁定）」时，关闭单次试玩标记，让三种模式清晰互斥
+    if (user === null && (allowed === true || allowed === false)) {
+      store.setTrialToy(toyId, false, now);
+    }
     db.prepare('INSERT INTO rule_audit(actor,username,toy_id,allowed,created_at) VALUES (?,?,?,?,?)')
       .run(actor, user?.username ?? null, toyId, allowed === null ? null : Number(allowed), now);
     db.exec('COMMIT');

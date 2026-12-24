@@ -149,3 +149,49 @@ test('admin overview and analytics bucket days by Beijing time (UTC+8) by defaul
   assert.equal(an.daily.at(-1).plays, 1);
   assert.equal(an.retention.cohorts.at(-1).date, '2026-02-21');
 });
+
+test('admin can dynamically toggle 1-free-play trial mode for any toy', async t => {
+  const { api, user, role } = await setup(t);
+  await api('register', user);
+  role(true);
+  await api('login', user);
+
+  // Initially burger is unlimited (not in default 4 trial toys), peach is trial
+  const ov0 = await api('admin/overview');
+  assert.equal(ov0.toys.find(x => x.toyId === 'peach').mode, 'trial');
+  assert.equal(ov0.toys.find(x => x.toyId === 'burger').mode, 'unlimited');
+
+  // Lock burger first, then enable 1-free-play trial on burger — should automatically unlock global rule and enter trial mode
+  await api('admin/rule', { username: null, toyId: 'burger', allowed: false });
+  assert.equal((await api('admin/overview')).toys.find(x => x.toyId === 'burger').mode, 'disabled');
+
+  await api('admin/rule', { username: null, toyId: 'burger', trial: true });
+  const ov1 = await api('admin/overview');
+  assert.equal(ov1.toys.find(x => x.toyId === 'burger').mode, 'trial');
+  assert.equal(ov1.audit[0].allowed, 'trial');
+  assert.equal(ov1.audit[0].toyId, 'burger');
+
+  // Verify /api/me, /api/trial and /api/access enforce 1-free-play on burger
+  const me1 = await api('me');
+  assert.ok(me1.trials.burger);
+  assert.equal(me1.trials.burger.consumed, false);
+  await api('trial', { toyId: 'burger', pct: 65 });
+  await api('access', { toyId: 'burger', action: 'reset' }, 403);
+
+  // Switch burger to unlimited free (allowed: true) — disables trial mode and allows reset
+  await api('admin/rule', { username: null, toyId: 'burger', allowed: true });
+  const ov2 = await api('admin/overview');
+  assert.equal(ov2.toys.find(x => x.toyId === 'burger').mode, 'unlimited');
+  const me2 = await api('me');
+  assert.equal(me2.trials.burger, undefined);
+  await api('access', { toyId: 'burger', action: 'reset' }, 200);
+
+  // Switch peach to disabled — removes from trials and blocks access
+  await api('admin/rule', { username: null, toyId: 'peach', allowed: false });
+  const ov3 = await api('admin/overview');
+  assert.equal(ov3.toys.find(x => x.toyId === 'peach').mode, 'disabled');
+  await api('access', { toyId: 'peach' }, 403);
+
+  // Reject trial flag when username is provided
+  await api('admin/rule', { username: user.username, toyId: 'burger', trial: true }, 400);
+});
