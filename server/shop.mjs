@@ -212,19 +212,36 @@ function parseToyIds(raw) {
   }
 }
 
-function formatProduct(row, ownedSet) {
+function computeSeparateValueCents(toyIds, priceByToyId) {
+  if (!Array.isArray(toyIds) || toyIds.length <= 1) return null;
+  let total = 0;
+  for (const id of toyIds) {
+    const unit = priceByToyId.get(id);
+    if (!Number.isFinite(unit) || unit <= 0) return null;
+    total += unit;
+  }
+  return total;
+}
+
+function formatProduct(row, ownedSet, priceByToyId = null) {
   const toyIds = parseToyIds(row.toy_ids);
   const owned = ownedSet ? toyIds.length > 0 && toyIds.every(id => ownedSet.has(id)) : false;
+  const amountCents = Number(row.amount_cents);
+  const separateTotalCents =
+    row.kind === 'bundle' && priceByToyId ? computeSeparateValueCents(toyIds, priceByToyId) : null;
+  const hasRealSavings = separateTotalCents != null && separateTotalCents > amountCents;
+  const savePct = hasRealSavings ? Math.round(((separateTotalCents - amountCents) / separateTotalCents) * 100) : 0;
   return {
     sku: row.sku,
     kind: row.kind,
     name: row.name,
     description: row.description,
     toyIds,
-    amountCents: Number(row.amount_cents),
+    amountCents,
     currency: row.currency,
     active: Boolean(row.active),
     owned,
+    ...(hasRealSavings ? { separateTotalCents, savePct } : {}),
   };
 }
 
@@ -248,9 +265,17 @@ function formatOrder(row) {
 export function getShopPayload(store, session, pancake) {
   const userId = session?.kind === 'user' ? session.userId : null;
   const ownedSet = userEntitlements(store, userId);
-  const productRows = store.db
-    .prepare('SELECT * FROM products WHERE active = 1 ORDER BY sort_order ASC, sku ASC')
+  const allRows = store.db
+    .prepare('SELECT * FROM products ORDER BY sort_order ASC, sku ASC')
     .all();
+  const priceByToyId = new Map();
+  for (const row of allRows) {
+    const ids = parseToyIds(row.toy_ids);
+    if (ids.length === 1 && (row.kind === 'single' || row.sku === 'diy')) {
+      priceByToyId.set(ids[0], Number(row.amount_cents));
+    }
+  }
+  const productRows = allRows.filter(r => Boolean(r.active));
   const orderRows = userId
     ? store.db
         .prepare(
@@ -266,7 +291,7 @@ export function getShopPayload(store, session, pancake) {
     sandbox: Boolean(pancake.sandbox),
     mode: pancake.mode,
     checkoutEnabled: pancake.enabled,
-    products: productRows.map(r => formatProduct(r, ownedSet)),
+    products: productRows.map(r => formatProduct(r, ownedSet, priceByToyId)),
     orders: orderRows.map(formatOrder),
   };
 }

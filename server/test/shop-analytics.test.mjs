@@ -115,8 +115,13 @@ test('shop defaults all toys free and products inactive; checkout, webhook entit
     });
     assert.equal(blockedCheckout.status, 400);
 
-    // Admin activates fruit pack and locks mango globally to test paid entitlement bypass
+    // Admin activates fruit pack & ultimate and locks mango globally to test paid entitlement bypass & separate value math
     assert.equal((await admin.req('/api/admin/product', { method: 'POST', body: { sku: 'fruit', amountCents: 399, active: true } })).status, 200);
+    assert.equal((await admin.req('/api/admin/product', { method: 'POST', body: { sku: 'ultimate', amountCents: 1299, active: true } })).status, 200);
+    const shopWithUltimate = await buyer.req('/api/shop');
+    const ult = shopWithUltimate.json.products.find(p => p.sku === 'ultimate');
+    assert.equal(ult.separateTotalCents, 32 * 99 + 399); // $35.67 = 32 * $0.99 + $3.99 DIY
+    assert.equal(ult.savePct, 64);
     assert.equal((await admin.req('/api/admin/rule', { method: 'POST', body: { username: null, toyId: 'mango', allowed: false } })).status, 200);
 
     // Before purchase, buyer cannot access locked mango

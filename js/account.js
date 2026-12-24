@@ -19,15 +19,32 @@ const messages = {
     shopLiveNote: 'One-time digital purchase · permanent unlock, no auto-renewal.',
     shopSync: 'Refresh payment status', shopSynced: 'Payment confirmed! Entitlement unlocked.', shopStillPending: 'Order is still waiting for confirmation.',
     unlockTitle: 'Unlock Squishy', unlockSubtitle: 'One-time purchase · permanent access, no recurring subscription.',
-    unlockChoosePack: 'Choose a pack that includes this squishy:', unlockRecommended: 'Best match',
+    unlockChoosePack: 'Choose an option:', unlockRecommended: 'Best match',
     unlockItemsCount: '{n} squishies', unlockAction: 'Unlock {price}', unlockBuyCta: 'Unlock now',
     unlockSignInPrompt: 'Sign in or create an account to save this unlock permanently.',
     unlockNoPack: 'This squishy is not yet available in any active pack.',
     unlockReadyTitle: 'Unlocked!', unlockReadyDesc: 'This squishy is already unlocked on your account.',
     unlockPlayNow: 'Play now', unlockAllPacks: 'View all packs',
-    trialResetTitle: 'Play Again Unlimited',
-    trialResetSubtitle: 'You’ve completed your 1 free full experience. Unlock permanently for unlimited resets.',
-    trialResetDiySubtitle: 'You’ve completed your 1 free DIY creation & squish. Unlock DIY Studio permanently for unlimited creations & resets.',
+    unlockSingleTitle: 'Unlock {name}',
+    unlockCollectionMeta: '{n} Toys',
+    unlockUltimateTitle: 'Unlock Everything',
+    unlockUltimateMeta: '{n} Toys + DIY',
+    unlockTryOtherFree: 'Try other free squishies',
+    unlockExhaustedTitle: 'All Free Trials Used',
+    unlockExhaustedSubtitle: 'Unlock your favorites or get every squishy & DIY Studio forever.',
+    unlockOtherPacks: 'Or choose a smaller pack',
+    unlockBestValue: 'BEST VALUE',
+    unlockUltimateCardTitle: 'Ultimate Collection',
+    unlockUltimateFeatToys: '{n} Squishies',
+    unlockUltimateFeatDiy: 'Unlimited DIY',
+    unlockUltimateFeatResets: 'Unlimited Resets',
+    unlockUltimateFeatOnce: 'One-Time Payment',
+    unlockSeparateTotal: 'Total if bought separately',
+    unlockSavePct: 'SAVE {pct}%',
+    unlockEverythingCta: 'Unlock Everything',
+    trialResetTitle: 'Want to squish again?',
+    trialResetSubtitle: 'Keep your {name} forever.',
+    trialResetDiySubtitle: 'Keep DIY Studio forever for unlimited creations & resets.',
     trialResetChoosePack: 'Unlock unlimited resets with a one-time purchase:',
     trialResetPlayNow: 'Reset & play again',
     trialBadgeFree: '1 Free Play',
@@ -50,20 +67,59 @@ const messages = {
     shopLiveNote: '一次性买断 · 永久解锁，无自动续费。',
     shopSync: '刷新支付状态', shopSynced: '支付已确认！永久权益已解锁。', shopStillPending: '订单正在等待支付确认，请稍后再试。',
     unlockTitle: '解锁这只捏捏', unlockSubtitle: '一次性买断 · 永久解锁，无自动续费。',
-    unlockChoosePack: '选择包含此捏捏的礼包即可立即解锁：', unlockRecommended: '推荐',
+    unlockChoosePack: '选择最适合你的方式：', unlockRecommended: '推荐',
     unlockItemsCount: '含 {n} 款捏捏', unlockAction: '{price} 解锁', unlockBuyCta: '立即解锁',
     unlockSignInPrompt: '登录或创建账号后即可购买，永久保存你的已购权益。',
     unlockNoPack: '这只捏捏暂未上架对应礼包，敬请期待。',
     unlockReadyTitle: '已解锁！', unlockReadyDesc: '当前账号已拥有这只捏捏，可以直接开始玩。',
     unlockPlayNow: '立刻去捏', unlockAllPacks: '查看全部礼包',
-    trialResetTitle: '想再捏一次？',
-    trialResetSubtitle: '你已完成这只捏捏的免费完整体验！一次性买断即可永久无限重置。',
-    trialResetDiySubtitle: '你已完成免费 DIY 制作与捏碎体验！一次性买断 DIY 工坊即可永久无限创作与重置。',
+    unlockSingleTitle: '解锁 {name}',
+    unlockCollectionMeta: '{n} 款玩具',
+    unlockUltimateTitle: '解锁全部',
+    unlockUltimateMeta: '{n} 款玩具 + DIY',
+    unlockTryOtherFree: '试试其他免费捏捏',
+    unlockExhaustedTitle: '免费体验机会已用完',
+    unlockExhaustedSubtitle: '现在买断终极合集最划算，也可按需选购合集或单品。',
+    unlockOtherPacks: '或选择其他礼包',
+    unlockBestValue: '超值推荐',
+    unlockUltimateCardTitle: '终极全套合集',
+    unlockUltimateFeatToys: '{n} 款捏捏全解锁',
+    unlockUltimateFeatDiy: '无限 DIY 定制',
+    unlockUltimateFeatResets: '无限次数重置',
+    unlockUltimateFeatOnce: '一次性买断 · 永久有效',
+    unlockSeparateTotal: '分别购买合计',
+    unlockSavePct: '立省 {pct}%',
+    unlockEverythingCta: '解锁全部',
+    trialResetTitle: '想再捏一次吗？',
+    trialResetSubtitle: '永久收藏你的「{name}」，随时无限重置。',
+    trialResetDiySubtitle: '永久收藏 DIY 工坊，随时无限创作与重置。',
     trialResetChoosePack: '选择礼包即可立即解锁无限重置：',
     trialResetPlayNow: '立刻重置再捏',
     trialBadgeFree: '免费体验 1 次',
     trialBadgeUsed: '已体验 · 购后可重置',
   },
+};
+
+const TOY_EMOJI = {
+  sweetpotato: '🍠', pineapple: '🍍', peach: '🍑', crisp: '🍡', layer: '🥐',
+  burger: '🍔', fries: '🍟', donut: '🍩', carrot: '🥕', hotdog: '🌭',
+  bread: '🍞', ice: '🍦', egg: '🥚', mango: '🥭', choco: '🍫',
+  melon: '🍉', berry: '🍓', apple: '🍎', citrus: '🍊', malt: '🍯',
+  bead: '🫧', pearl: '🔮', brick: '🧱', butter: '🧈', fizz: '🥤',
+  fizzO: '🍊', fizzC: '🥤', fizzL: '🧋', soap: '🧼', cake: '🍰',
+  cat: '🐱', slime: '🟢', diy: '🎨',
+};
+const BUNDLE_EMOJI = {
+  ultimate: '👑',
+  fruit: '🍓',
+  food: '🍔',
+  diy: '🎨',
+};
+const BUNDLE_ZH_NAME = {
+  ultimate: '终极全套合集',
+  fruit: '水果合集',
+  food: '美食合集',
+  diy: 'DIY 淋蜡工坊',
 };
 let copy = messages[locale] || messages.en;
 
@@ -289,40 +345,206 @@ export function createAccount(toast) {
       busy = false;
     }
   }
+  function toyEmoji(id) {
+    return TOY_EMOJI[id] || '✨';
+  }
+  function productDisplayName(p) {
+    if (locale === 'zh' && BUNDLE_ZH_NAME[p.sku]) return BUNDLE_ZH_NAME[p.sku];
+    return p.name;
+  }
+  function nonDiyCount(toyIds) {
+    return (Array.isArray(toyIds) ? toyIds : []).filter(id => id !== 'diy').length;
+  }
+  function isUltimateProduct(p) {
+    return p && (p.sku === 'ultimate' || (p.kind === 'bundle' && Array.isArray(p.toyIds) && p.toyIds.length >= 20));
+  }
+  function hasOtherFreeOptions(currentToyId = null) {
+    const allowed = Array.isArray(profile?.allowed) ? profile.allowed : [];
+    const trials = profile?.trials || {};
+    for (const id of allowed) {
+      if (currentToyId && id === currentToyId) continue;
+      const t = trials[id];
+      if (!t || !t.consumed) return true;
+    }
+    return false;
+  }
+  function areAllFreeTrialsExhausted() {
+    const trials = profile?.trials || {};
+    const trialEntries = Object.entries(trials);
+    if (!trialEntries.length) return false;
+    // If every trial toy has been consumed AND no non-trial unlimited free toys remain unlocked
+    const anyTrialLeft = trialEntries.some(([, info]) => !info?.consumed);
+    if (anyTrialLeft) return false;
+    const allowed = Array.isArray(profile?.allowed) ? profile.allowed : [];
+    const anyFreeNonTrial = allowed.some(id => !trials[id]);
+    return !anyFreeNonTrial;
+  }
+  function selectContextualOffers(activeProducts, toyId) {
+    const matching = activeProducts.filter(p => Array.isArray(p.toyIds) && p.toyIds.includes(toyId));
+    const single = matching.find(p => p.kind === 'single' || (p.sku === 'diy' && toyId === 'diy')) || null;
+    const ultimate = activeProducts.find(isUltimateProduct) || null;
+    const midBundles = matching
+      .filter(p => p !== single && p !== ultimate && p.kind === 'bundle')
+      .sort((a, b) => a.toyIds.length - b.toyIds.length || a.amountCents - b.amountCents);
+    const chosen = [];
+    if (single) chosen.push({ product: single, tier: 'single' });
+    if (midBundles[0]) chosen.push({ product: midBundles[0], tier: 'collection' });
+    if (ultimate && !chosen.some(c => c.product.sku === ultimate.sku)) {
+      chosen.push({ product: ultimate, tier: 'ultimate' });
+    }
+    // Fill up to 3 if e.g. single or collection isn't active
+    if (chosen.length < 3) {
+      const extras = matching
+        .filter(p => !chosen.some(c => c.product.sku === p.sku))
+        .sort((a, b) => a.amountCents - b.amountCents || a.toyIds.length - b.toyIds.length);
+      for (const p of extras) {
+        if (chosen.length >= 3) break;
+        chosen.push({ product: p, tier: 'collection' });
+      }
+    }
+    return chosen.slice(0, 3);
+  }
+  function renderOptionRow(p, tier, currentToyId) {
+    const row = element('button', '', `paywall-option${tier === 'ultimate' ? ' ultimate' : ''}`);
+    row.type = 'button';
+    const left = element('div', '', 'paywall-option-main');
+    const titleEl = element('span', '', 'paywall-option-title');
+    if (tier === 'single') {
+      const name = currentToyId === 'diy' ? copy.diy : toyLabel(currentToyId);
+      titleEl.textContent = `${toyEmoji(currentToyId)} ${copy.unlockSingleTitle.replace('{name}', name)}`;
+    } else if (tier === 'ultimate') {
+      const n = nonDiyCount(p.toyIds) || p.toyIds.length;
+      const hasDiy = Array.isArray(p.toyIds) && p.toyIds.includes('diy');
+      const meta = hasDiy
+        ? copy.unlockUltimateMeta.replace('{n}', String(n))
+        : copy.unlockCollectionMeta.replace('{n}', String(p.toyIds.length));
+      titleEl.textContent = `${BUNDLE_EMOJI.ultimate} ${copy.unlockUltimateTitle} · ${meta}`;
+    } else {
+      const emoji = BUNDLE_EMOJI[p.sku] || '🎁';
+      const meta = copy.unlockCollectionMeta.replace('{n}', String(p.toyIds.length));
+      titleEl.textContent = `${emoji} ${productDisplayName(p)} · ${meta}`;
+    }
+    left.append(titleEl);
+    const priceEl = element('span', p.owned ? copy.shopOwned : formatUsd(p.amountCents), 'paywall-option-price');
+    row.append(left, priceEl);
+    if (p.owned || !shopState?.checkoutEnabled) {
+      row.disabled = true;
+    } else {
+      row.onclick = () => startSandboxCheckout(p.sku);
+    }
+    return row;
+  }
+  function renderUltimateHeroCard(p) {
+    const card = element('div', '', 'ultimate-hero-card');
+    card.append(element('div', `👑 ${copy.unlockBestValue}`, 'ultimate-badge'));
+    card.append(element('h3', copy.unlockUltimateCardTitle, 'ultimate-title'));
+
+    const toyCount = nonDiyCount(p.toyIds) || p.toyIds.length;
+    const feats = element('ul', '', 'ultimate-features');
+    const items = [copy.unlockUltimateFeatToys.replace('{n}', String(toyCount))];
+    if (Array.isArray(p.toyIds) && p.toyIds.includes('diy')) items.push(copy.unlockUltimateFeatDiy);
+    items.push(copy.unlockUltimateFeatResets, copy.unlockUltimateFeatOnce);
+    for (const text of items) feats.append(element('li', text));
+    card.append(feats);
+
+    const priceWrap = element('div', '', 'ultimate-pricing');
+    if (p.separateTotalCents && p.separateTotalCents > p.amountCents) {
+      const line = element('div', '', 'ultimate-price-line');
+      line.append(
+        element('s', formatUsd(p.separateTotalCents), 'ultimate-separate'),
+        element('span', '→', 'ultimate-arrow'),
+        element('strong', formatUsd(p.amountCents), 'ultimate-now'),
+      );
+      priceWrap.append(line);
+      priceWrap.append(
+        element(
+          'div',
+          `${copy.unlockSeparateTotal}: ${formatUsd(p.separateTotalCents)}`,
+          'ultimate-separate-note',
+        ),
+      );
+      if (p.savePct > 0) {
+        priceWrap.append(element('div', copy.unlockSavePct.replace('{pct}', String(p.savePct)), 'ultimate-save'));
+      }
+    } else {
+      priceWrap.append(element('strong', formatUsd(p.amountCents), 'ultimate-now'));
+    }
+    card.append(priceWrap);
+
+    if (p.owned) {
+      card.append(element('div', copy.shopOwned, 'ultimate-owned'));
+    } else {
+      const cta = action(copy.unlockEverythingCta, () => startSandboxCheckout(p.sku), 'primary ultimate-cta');
+      if (!shopState?.checkoutEnabled) cta.disabled = true;
+      card.append(cta);
+    }
+    return card;
+  }
+  function renderPackCard(p, currentToyId = null, isLive = false) {
+    const card = element('div', '', 'pack-card');
+    const top = element('div', '', 'pack-top');
+    const info = element('div', '', 'pack-info');
+    const headRow = element('div', '', 'pack-title');
+    const emoji = p.kind === 'single' ? toyEmoji(p.toyIds?.[0]) : (BUNDLE_EMOJI[p.sku] || '🎁');
+    headRow.append(element('span', `${emoji} ${productDisplayName(p)}`));
+    const countText = copy.unlockItemsCount.replace('{n}', String(p.toyIds.length));
+    const priceDetail = p.separateTotalCents && p.separateTotalCents > p.amountCents
+      ? `${formatUsd(p.amountCents)} · ${countText} (${copy.unlockSeparateTotal}: ${formatUsd(p.separateTotalCents)})`
+      : `${formatUsd(p.amountCents)} · ${countText}`;
+    info.append(headRow, element('small', priceDetail));
+    if (p.owned) {
+      top.append(info, element('strong', copy.shopOwned));
+    } else {
+      const label = currentToyId
+        ? copy.unlockAction.replace('{price}', formatUsd(p.amountCents))
+        : (isLive ? copy.shopBuyLive : copy.shopBuy);
+      const btn = action(label, () => startSandboxCheckout(p.sku), 'primary');
+      if (!shopState?.checkoutEnabled) btn.disabled = true;
+      top.append(info, btn);
+    }
+    card.append(top);
+    if (Array.isArray(p.toyIds) && p.toyIds.length > 1) {
+      card.append(renderThumbGrid(p.toyIds, currentToyId));
+    }
+    return card;
+  }
   function renderUnlock() {
     if (!unlockContext) return overview();
-    const { toyId, enter, reason = 'locked' } = unlockContext;
+    const { toyId, enter, reason = 'locked', forceFullStore = false } = unlockContext;
     const isResetGate = reason === 'trial_reset';
     const toyName = toyLabel(toyId);
     const trialInfo = profile?.trials?.[toyId];
     const unlocked = isResetGate
       ? (!!profile?.allowed?.includes(toyId) && (!trialInfo || trialInfo.canReset))
       : !!profile?.allowed?.includes(toyId);
-    title.textContent = unlocked
-      ? copy.unlockReadyTitle
-      : (isResetGate ? copy.trialResetTitle : copy.unlockTitle);
-    content.replaceChildren();
 
-    const hero = element('div', '', 'unlock-hero');
-    if (toyId === 'diy') {
-      const icon = element('div', '', 'unlock-icon');
-      icon.append(lockSvg());
-      hero.append(icon);
-    } else {
-      hero.append(toyThumbEl(toyId, null, 'unlock-thumb'));
-    }
-    const heroText = element('div');
-    const lockedSubtitle = isResetGate
-      ? (toyId === 'diy' ? copy.trialResetDiySubtitle : copy.trialResetSubtitle)
-      : copy.unlockSubtitle;
-    heroText.append(
-      element('strong', toyName),
-      element('small', unlocked ? copy.unlockReadyDesc : lockedSubtitle),
-    );
-    hero.append(heroText);
-    content.append(hero);
+    const activeProducts = (shopState?.products || []).filter(p => p.active);
+    const showFullStore = !unlocked && (forceFullStore || areAllFreeTrialsExhausted());
 
     if (unlocked) {
+      title.textContent = copy.unlockReadyTitle;
+    } else if (showFullStore) {
+      title.textContent = copy.unlockExhaustedTitle;
+    } else if (isResetGate) {
+      title.textContent = `${toyEmoji(toyId)} ${copy.trialResetTitle}`;
+    } else {
+      title.textContent = `${toyEmoji(toyId)} ${copy.unlockSingleTitle.replace('{name}', toyName)}`;
+    }
+    content.replaceChildren();
+
+    if (unlocked) {
+      const hero = element('div', '', 'unlock-hero');
+      if (toyId === 'diy') {
+        const icon = element('div', '', 'unlock-icon');
+        icon.append(lockSvg());
+        hero.append(icon);
+      } else {
+        hero.append(toyThumbEl(toyId, null, 'unlock-thumb'));
+      }
+      const heroText = element('div');
+      heroText.append(element('strong', toyName), element('small', copy.unlockReadyDesc));
+      hero.append(heroText);
+      content.append(hero);
       const actions = element('div', '', 'unlock-actions');
       actions.append(action(isResetGate ? copy.trialResetPlayNow : copy.unlockPlayNow, () => {
         const nextEnter = enter;
@@ -336,10 +558,64 @@ export function createAccount(toast) {
       return;
     }
 
-    const activeProducts = (shopState?.products || []).filter(p => p.active);
-    const matching = activeProducts
-      .filter(p => Array.isArray(p.toyIds) && p.toyIds.includes(toyId))
-      .sort((a, b) => a.amountCents - b.amountCents || a.toyIds.length - b.toyIds.length);
+    if (!activeProducts.length) {
+      content.append(element('p', copy.unlockNoPack));
+      return;
+    }
+
+    // Scenario 3: All free trials exhausted (or full store requested) — showcase Ultimate hero card + full store
+    if (showFullStore) {
+      content.append(element('p', copy.unlockExhaustedSubtitle, 'paywall-sub'));
+      if (!profile?.username) {
+        content.append(element('p', copy.unlockSignInPrompt));
+        const authBtns = element('div', '', 'unlock-actions');
+        authBtns.append(
+          action(copy.login, () => authForm('login'), 'primary'),
+          action(copy.register, () => authForm('register')),
+        );
+        content.append(authBtns);
+      }
+      const ultimate = activeProducts.find(isUltimateProduct) || null;
+      if (ultimate) {
+        content.append(renderUltimateHeroCard(ultimate));
+      }
+      const others = activeProducts.filter(p => !ultimate || p.sku !== ultimate.sku);
+      const bundles = others.filter(p => p.kind === 'bundle');
+      const currentSingle = others.find(p => p.kind === 'single' && p.toyIds.includes(toyId)) || null;
+      const moreSingles = others.filter(p => p.kind === 'single' && p !== currentSingle);
+      if (bundles.length || currentSingle) {
+        content.append(element('h3', copy.unlockOtherPacks, 'paywall-section-title'));
+        if (currentSingle) content.append(renderPackCard(currentSingle, toyId, shopState?.mode === 'live'));
+        for (const b of bundles) content.append(renderPackCard(b, toyId, shopState?.mode === 'live'));
+      }
+      if (moreSingles.length) {
+        const det = element('details', '', 'paywall-more-singles');
+        det.append(element('summary', `${copy.unlockAllPacks} (${moreSingles.length})`));
+        for (const s of moreSingles) det.append(renderPackCard(s, toyId, shopState?.mode === 'live'));
+        content.append(det);
+      }
+      if (shopState?.mode === 'sandbox') {
+        content.append(element('p', copy.shopSandboxNote, 'unlock-foot'));
+      }
+      return;
+    }
+
+    // Scenario 1 (post-trial Reset) & Scenario 2 (clicking locked toy): focused 3-option paywall
+    const hero = element('div', '', 'unlock-hero');
+    if (toyId === 'diy') {
+      const icon = element('div', '', 'unlock-icon');
+      icon.append(lockSvg());
+      hero.append(icon);
+    } else {
+      hero.append(toyThumbEl(toyId, null, 'unlock-thumb'));
+    }
+    const heroText = element('div');
+    const subText = isResetGate
+      ? (toyId === 'diy' ? copy.trialResetDiySubtitle : copy.trialResetSubtitle.replace('{name}', toyName))
+      : copy.unlockSubtitle;
+    heroText.append(element('strong', toyName), element('small', subText));
+    hero.append(heroText);
+    content.append(hero);
 
     if (!profile?.username) {
       content.append(element('p', copy.unlockSignInPrompt));
@@ -351,35 +627,29 @@ export function createAccount(toast) {
       content.append(authBtns);
     }
 
-    if (!matching.length) {
+    const offers = selectContextualOffers(activeProducts, toyId);
+    if (!offers.length) {
       content.append(element('p', copy.unlockNoPack));
       return;
     }
 
-    content.append(element('p', isResetGate ? copy.trialResetChoosePack : copy.unlockChoosePack));
-    matching.forEach((p, idx) => {
-      const card = element('div', '', idx === 0 ? 'pack-card featured' : 'pack-card');
-      const top = element('div', '', 'pack-top');
-      const info = element('div', '', 'pack-info');
-      const headRow = element('div', '', 'pack-title');
-      headRow.append(element('span', p.name));
-      if (idx === 0) headRow.append(element('span', copy.unlockRecommended, 'pack-tag'));
-      const countText = copy.unlockItemsCount.replace('{n}', String(p.toyIds.length));
-      info.append(headRow, element('small', `${formatUsd(p.amountCents)} · ${countText}`));
-      if (p.owned) {
-        top.append(info, element('strong', copy.shopOwned));
-      } else {
-        const label = copy.unlockAction.replace('{price}', formatUsd(p.amountCents));
-        const btn = action(label, () => startSandboxCheckout(p.sku), 'primary');
-        if (!shopState?.checkoutEnabled) btn.disabled = true;
-        top.append(info, btn);
-      }
-      card.append(top);
-      if (Array.isArray(p.toyIds) && p.toyIds.length) {
-        card.append(renderThumbGrid(p.toyIds, toyId));
-      }
-      content.append(card);
-    });
+    const list = element('div', '', 'paywall-options');
+    for (const { product, tier } of offers) {
+      list.append(renderOptionRow(product, tier, toyId));
+    }
+    content.append(list);
+
+    if (hasOtherFreeOptions(toyId)) {
+      const foot = element('div', '', 'paywall-footer');
+      const tryOtherBtn = action(copy.unlockTryOtherFree, () => {
+        dialog.close();
+        if (document.body.classList.contains('playing')) {
+          document.getElementById('back')?.click();
+        }
+      }, 'paywall-link');
+      foot.append(tryOtherBtn);
+      content.append(foot);
+    }
 
     if (shopState?.mode === 'sandbox') {
       content.append(element('p', copy.shopSandboxNote, 'unlock-foot'));
@@ -467,26 +737,21 @@ export function createAccount(toast) {
         content.append(element('h3', isLive ? copy.shopLive : copy.shop));
         content.append(element('p', isLive ? copy.shopLiveNote : copy.shopSandboxNote));
         if (!username && activeProducts.length) content.append(element('p', isLive ? copy.shopLoginLive : copy.shopLogin));
-        for (const p of activeProducts) {
-          const card = element('div', '', 'pack-card');
-          const top = element('div', '', 'pack-top');
-          const info = element('div', '', 'pack-info');
-          const headRow = element('div', '', 'pack-title');
-          headRow.append(element('span', p.name));
-          const countText = copy.unlockItemsCount.replace('{n}', String(p.toyIds.length));
-          info.append(headRow, element('small', `${formatUsd(p.amountCents)} · ${countText}`));
-          if (p.owned) {
-            top.append(info, element('strong', copy.shopOwned));
-          } else {
-            const btn = action(isLive ? copy.shopBuyLive : copy.shopBuy, () => startSandboxCheckout(p.sku), 'primary');
-            if (!shopState.checkoutEnabled) btn.disabled = true;
-            top.append(info, btn);
-          }
-          card.append(top);
-          if (Array.isArray(p.toyIds) && p.toyIds.length) {
-            card.append(renderThumbGrid(p.toyIds));
-          }
-          content.append(card);
+        const ultimate = activeProducts.find(isUltimateProduct) || null;
+        if (ultimate) {
+          content.append(renderUltimateHeroCard(ultimate));
+        }
+        const otherProducts = activeProducts.filter(p => !ultimate || p.sku !== ultimate.sku);
+        const bundles = otherProducts.filter(p => p.kind === 'bundle');
+        const singles = otherProducts.filter(p => p.kind === 'single');
+        for (const p of bundles) {
+          content.append(renderPackCard(p, null, isLive));
+        }
+        if (singles.length) {
+          const det = element('details', '', 'paywall-more-singles');
+          det.append(element('summary', `${copy.unlockAllPacks} (${singles.length})`));
+          for (const s of singles) det.append(renderPackCard(s, null, isLive));
+          content.append(det);
         }
         if (orders.length) {
           content.append(element('h3', copy.shopOrders));
