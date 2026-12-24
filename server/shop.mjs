@@ -132,7 +132,7 @@ export function initShop(store, catalog, now = Date.now()) {
       name: 'Ultimate Collection',
       description: 'Permanent unlock for every current squishy toy and DIY Wax-Dip Studio.',
       toyIds: allToys,
-      amountCents: 1999,
+      amountCents: 1299,
       sortOrder: 1,
     },
     {
@@ -140,7 +140,7 @@ export function initShop(store, catalog, now = Date.now()) {
       name: 'DIY Wax-Dip Studio',
       description: 'Permanent access to custom shapes, molten cores, wax layers and toppings.',
       toyIds: ['diy'],
-      amountCents: 499,
+      amountCents: 399,
       sortOrder: 2,
     },
     {
@@ -148,7 +148,7 @@ export function initShop(store, catalog, now = Date.now()) {
       name: 'Food Collection',
       description: '12 crispy food & bakery squishies.',
       toyIds: BUNDLE_TOYS.food.filter(id => allToys.includes(id)),
-      amountCents: 999,
+      amountCents: 699,
       sortOrder: 3,
     },
     {
@@ -156,7 +156,7 @@ export function initShop(store, catalog, now = Date.now()) {
       name: 'Fruit Collection',
       description: '6 bursting fruit squishies.',
       toyIds: BUNDLE_TOYS.fruit.filter(id => allToys.includes(id)),
-      amountCents: 499,
+      amountCents: 399,
       sortOrder: 4,
     },
   ];

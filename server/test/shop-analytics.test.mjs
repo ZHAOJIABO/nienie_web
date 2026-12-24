@@ -99,11 +99,13 @@ test('shop defaults all toys free and products inactive; checkout, webhook entit
     assert.ok(adminShop0.json.products.every(p => p.active === false));
     const fruitPack = adminShop0.json.products.find(p => p.sku === 'fruit');
     const foodPack = adminShop0.json.products.find(p => p.sku === 'food');
+    const diyPack = adminShop0.json.products.find(p => p.sku === 'diy');
     const ultimate = adminShop0.json.products.find(p => p.sku === 'ultimate');
     const singlePeach = adminShop0.json.products.find(p => p.sku === 'single:peach');
-    assert.equal(fruitPack.amountCents, 499);
-    assert.equal(foodPack.amountCents, 999);
-    assert.equal(ultimate.amountCents, 1999);
+    assert.equal(fruitPack.amountCents, 399);
+    assert.equal(foodPack.amountCents, 699);
+    assert.equal(diyPack.amountCents, 399);
+    assert.equal(ultimate.amountCents, 1299);
     assert.equal(singlePeach.amountCents, 99);
 
     // Inactive product cannot be checked out
