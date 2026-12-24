@@ -291,6 +291,7 @@ export function getShopPayload(store, session, pancake) {
     sandbox: Boolean(pancake.sandbox),
     mode: pancake.mode,
     checkoutEnabled: pancake.enabled,
+    ownedToyIds: [...ownedSet],
     products: productRows.map(r => formatProduct(r, ownedSet, priceByToyId)),
     orders: orderRows.map(formatOrder),
   };

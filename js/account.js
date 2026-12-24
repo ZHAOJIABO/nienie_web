@@ -42,6 +42,9 @@ const messages = {
     unlockSeparateTotal: 'Total if bought separately',
     unlockSavePct: 'SAVE {pct}%',
     unlockEverythingCta: 'Unlock Everything',
+    historyMore: 'Show {n} more plays',
+    thumbsMore: '+{n} more',
+    thumbsCollapse: 'Hide',
     trialResetTitle: 'Want to squish again?',
     trialResetSubtitle: 'Keep your {name} forever.',
     trialResetDiySubtitle: 'Keep DIY Studio forever for unlimited creations & resets.',
@@ -90,6 +93,9 @@ const messages = {
     unlockSeparateTotal: '分别购买合计',
     unlockSavePct: '立省 {pct}%',
     unlockEverythingCta: '解锁全部',
+    historyMore: '展开其余 {n} 条记录',
+    thumbsMore: '展开其余 +{n} 款',
+    thumbsCollapse: '收起',
     trialResetTitle: '想再捏一次吗？',
     trialResetSubtitle: '永久收藏你的「{name}」，随时无限重置。',
     trialResetDiySubtitle: '永久收藏 DIY 工坊，随时无限创作与重置。',
@@ -164,7 +170,10 @@ export function createAccount(toast) {
   dialog.setAttribute('aria-labelledby', 'collection-title');
   const title = element('h2', copy.account);
   title.id = 'collection-title';
-  const close = element('button', copy.close);
+  const close = element('button', '×', 'dialog-close');
+  close.type = 'button';
+  close.setAttribute('aria-label', copy.close);
+  close.title = copy.close;
   close.onclick = () => dialog.close();
   const head = element('div', '', 'account-row');
   head.append(title, close);
@@ -190,7 +199,14 @@ export function createAccount(toast) {
     const label = toyLabel(id);
     const isCurrent = currentId && id === currentId;
     if (id === 'diy') {
-      const badge = element('span', 'DIY', `${cls === 'unlock-thumb' ? 'unlock-icon' : 'pack-thumb-diy'}${isCurrent ? ' current' : ''}`);
+      const diyCls = cls === 'unlock-thumb'
+        ? 'unlock-icon'
+        : cls === 'mini-thumb'
+          ? 'mini-thumb-diy'
+          : cls === 'history-thumb'
+            ? 'history-thumb-diy'
+            : 'pack-thumb-diy';
+      const badge = element('span', 'DIY', `${diyCls}${isCurrent ? ' current' : ''}`);
       badge.title = label;
       return badge;
     }
@@ -202,14 +218,37 @@ export function createAccount(toast) {
     img.className = `${cls}${isCurrent ? ' current' : ''}`;
     return img;
   }
-  function renderThumbGrid(toyIds, currentId = null) {
-    const wrap = element('div', '', 'pack-thumbs');
+  function renderThumbGrid(toyIds, currentId = null, maxVisible = 6) {
     const ordered = currentId && toyIds.includes(currentId)
       ? [currentId, ...toyIds.filter(id => id !== currentId)]
-      : toyIds;
-    for (const id of ordered) {
-      wrap.append(toyThumbEl(id, currentId));
+      : [...toyIds];
+    const wrap = element('div', '', 'pack-thumbs');
+    if (ordered.length <= maxVisible) {
+      for (const id of ordered) wrap.append(toyThumbEl(id, currentId));
+      return wrap;
     }
+    const visible = ordered.slice(0, maxVisible);
+    const hidden = ordered.slice(maxVisible);
+    const hiddenNodes = [];
+    for (const id of visible) wrap.append(toyThumbEl(id, currentId));
+    for (const id of hidden) {
+      const node = toyThumbEl(id, currentId);
+      node.hidden = true;
+      hiddenNodes.push(node);
+      wrap.append(node);
+    }
+    let expanded = false;
+    const toggle = element('button', copy.thumbsMore.replace('{n}', String(hidden.length)), 'thumb-more-btn');
+    toggle.type = 'button';
+    toggle.onclick = e => {
+      e.stopPropagation();
+      expanded = !expanded;
+      for (const n of hiddenNodes) n.hidden = !expanded;
+      toggle.textContent = expanded
+        ? copy.thumbsCollapse
+        : copy.thumbsMore.replace('{n}', String(hidden.length));
+    };
+    wrap.append(toggle);
     return wrap;
   }
   function lockSvg() {
@@ -371,13 +410,15 @@ export function createAccount(toast) {
   function areAllFreeTrialsExhausted() {
     const trials = profile?.trials || {};
     const trialEntries = Object.entries(trials);
-    if (!trialEntries.length) return false;
-    // If every trial toy has been consumed AND no non-trial unlimited free toys remain unlocked
+    const owned = new Set(shopState?.ownedToyIds || []);
+    const allowed = Array.isArray(profile?.allowed) ? profile.allowed : [];
     const anyTrialLeft = trialEntries.some(([, info]) => !info?.consumed);
     if (anyTrialLeft) return false;
-    const allowed = Array.isArray(profile?.allowed) ? profile.allowed : [];
-    const anyFreeNonTrial = allowed.some(id => !trials[id]);
-    return !anyFreeNonTrial;
+    // Free non-trial toys (excluding toys the user already purchased)
+    const anyFreeNonTrial = allowed.some(id => !trials[id] && !owned.has(id));
+    if (anyFreeNonTrial) return false;
+    // Trigger full store when there were trial toys (all now consumed) OR zero free toys exist at all
+    return trialEntries.length > 0 || allowed.length < toys.size;
   }
   function selectContextualOffers(activeProducts, toyId) {
     const matching = activeProducts.filter(p => Array.isArray(p.toyIds) && p.toyIds.includes(toyId));
@@ -405,6 +446,7 @@ export function createAccount(toast) {
     return chosen.slice(0, 3);
   }
   function renderOptionRow(p, tier, currentToyId) {
+    const card = element('div', '', `paywall-option-card${tier === 'ultimate' ? ' ultimate' : ''}`);
     const row = element('button', '', `paywall-option${tier === 'ultimate' ? ' ultimate' : ''}`);
     row.type = 'button';
     const left = element('div', '', 'paywall-option-main');
@@ -432,9 +474,13 @@ export function createAccount(toast) {
     } else {
       row.onclick = () => startSandboxCheckout(p.sku);
     }
-    return row;
+    card.append(row);
+    if (Array.isArray(p.toyIds) && p.toyIds.length) {
+      card.append(renderThumbGrid(p.toyIds, currentToyId, 6));
+    }
+    return card;
   }
-  function renderUltimateHeroCard(p) {
+  function renderUltimateHeroCard(p, currentToyId = null) {
     const card = element('div', '', 'ultimate-hero-card');
     card.append(element('div', `👑 ${copy.unlockBestValue}`, 'ultimate-badge'));
     card.append(element('h3', copy.unlockUltimateCardTitle, 'ultimate-title'));
@@ -446,6 +492,12 @@ export function createAccount(toast) {
     items.push(copy.unlockUltimateFeatResets, copy.unlockUltimateFeatOnce);
     for (const text of items) feats.append(element('li', text));
     card.append(feats);
+
+    if (Array.isArray(p.toyIds) && p.toyIds.length) {
+      const thumbs = renderThumbGrid(p.toyIds, currentToyId, 6);
+      thumbs.classList.add('ultimate-thumbs');
+      card.append(thumbs);
+    }
 
     const priceWrap = element('div', '', 'ultimate-pricing');
     if (p.separateTotalCents && p.separateTotalCents > p.amountCents) {
@@ -503,8 +555,8 @@ export function createAccount(toast) {
       top.append(info, btn);
     }
     card.append(top);
-    if (Array.isArray(p.toyIds) && p.toyIds.length > 1) {
-      card.append(renderThumbGrid(p.toyIds, currentToyId));
+    if (Array.isArray(p.toyIds) && p.toyIds.length) {
+      card.append(renderThumbGrid(p.toyIds, currentToyId, 6));
     }
     return card;
   }
@@ -519,12 +571,12 @@ export function createAccount(toast) {
       : !!profile?.allowed?.includes(toyId);
 
     const activeProducts = (shopState?.products || []).filter(p => p.active);
-    const showFullStore = !unlocked && (forceFullStore || areAllFreeTrialsExhausted());
+    const showFullStore = !unlocked && (forceFullStore || (!isResetGate && areAllFreeTrialsExhausted()));
 
     if (unlocked) {
       title.textContent = copy.unlockReadyTitle;
     } else if (showFullStore) {
-      title.textContent = copy.unlockExhaustedTitle;
+      title.textContent = shopState?.mode === 'live' ? copy.shopLive : copy.shop;
     } else if (isResetGate) {
       title.textContent = `${toyEmoji(toyId)} ${copy.trialResetTitle}`;
     } else {
@@ -563,35 +615,23 @@ export function createAccount(toast) {
       return;
     }
 
-    // Scenario 3: All free trials exhausted (or full store requested) — showcase Ultimate hero card + full store
+    // Scenario 3: All free trials exhausted (or full store requested) — show ONLY the Full Store featuring Ultimate hero card
     if (showFullStore) {
-      content.append(element('p', copy.unlockExhaustedSubtitle, 'paywall-sub'));
-      if (!profile?.username) {
-        content.append(element('p', copy.unlockSignInPrompt));
-        const authBtns = element('div', '', 'unlock-actions');
-        authBtns.append(
-          action(copy.login, () => authForm('login'), 'primary'),
-          action(copy.register, () => authForm('register')),
-        );
-        content.append(authBtns);
-      }
       const ultimate = activeProducts.find(isUltimateProduct) || null;
       if (ultimate) {
-        content.append(renderUltimateHeroCard(ultimate));
+        content.append(renderUltimateHeroCard(ultimate, null));
       }
       const others = activeProducts.filter(p => !ultimate || p.sku !== ultimate.sku);
       const bundles = others.filter(p => p.kind === 'bundle');
-      const currentSingle = others.find(p => p.kind === 'single' && p.toyIds.includes(toyId)) || null;
-      const moreSingles = others.filter(p => p.kind === 'single' && p !== currentSingle);
-      if (bundles.length || currentSingle) {
+      const singles = others.filter(p => p.kind === 'single');
+      if (bundles.length) {
         content.append(element('h3', copy.unlockOtherPacks, 'paywall-section-title'));
-        if (currentSingle) content.append(renderPackCard(currentSingle, toyId, shopState?.mode === 'live'));
-        for (const b of bundles) content.append(renderPackCard(b, toyId, shopState?.mode === 'live'));
+        for (const b of bundles) content.append(renderPackCard(b, null, shopState?.mode === 'live'));
       }
-      if (moreSingles.length) {
+      if (singles.length) {
         const det = element('details', '', 'paywall-more-singles');
-        det.append(element('summary', `${copy.unlockAllPacks} (${moreSingles.length})`));
-        for (const s of moreSingles) det.append(renderPackCard(s, toyId, shopState?.mode === 'live'));
+        det.append(element('summary', `${copy.unlockAllPacks} (${singles.length})`));
+        for (const s of singles) det.append(renderPackCard(s, null, shopState?.mode === 'live'));
         content.append(det);
       }
       if (shopState?.mode === 'sandbox') {
@@ -708,9 +748,12 @@ export function createAccount(toast) {
     const row = element('div', '', 'account-row');
     const library = element('details');
     library.append(element('summary', `${copy.available} · ${allowed.length}/${toys.size}`));
-    const names = element('ul');
-    for (const [id, card] of toys) {
-      if (allowed.includes(id)) names.append(element('li', id === 'diy' ? copy.diy : card.dataset.name));
+    const names = element('ul', '', 'available-list');
+    for (const [id] of toys) {
+      if (!allowed.includes(id)) continue;
+      const li = element('li', '', 'available-chip');
+      li.append(toyThumbEl(id, null, 'mini-thumb'), element('span', toyLabel(id)));
+      names.append(li);
     }
     library.append(names);
     row.append(element('strong', username || copy.guest));
@@ -720,13 +763,24 @@ export function createAccount(toast) {
     content.append(element('h3', copy.history));
     if (!history.length) content.append(element('p', copy.empty));
     const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-    for (const { toyId, count, lastPlayedAt } of history) {
+    const renderHistoryItem = ({ toyId, count, lastPlayedAt }) => {
       const item = element('div', '', 'account-row play-entry');
-      const name = toyId === 'diy' ? copy.diy : toys.get(toyId)?.dataset.name || toyId;
-      const detail = element('div', name);
+      const left = element('div', '', 'history-left');
+      const detail = element('div', toyLabel(toyId), 'history-detail');
       detail.append(element('small', format.format(new Date(lastPlayedAt))));
-      item.append(detail, element('strong', `×${count}`));
-      content.append(item);
+      left.append(toyThumbEl(toyId, null, 'history-thumb'), detail);
+      item.append(left, element('strong', `×${count}`));
+      return item;
+    };
+    for (const entry of history.slice(0, 2)) {
+      content.append(renderHistoryItem(entry));
+    }
+    if (history.length > 2) {
+      const rest = history.slice(2);
+      const moreHist = element('details', '', 'history-more');
+      moreHist.append(element('summary', copy.historyMore.replace('{n}', String(rest.length))));
+      for (const entry of rest) moreHist.append(renderHistoryItem(entry));
+      content.append(moreHist);
     }
 
     if (shopState) {
@@ -792,7 +846,8 @@ export function createAccount(toast) {
     language.setAttribute('aria-label', copy.language);
     title.textContent = unlockContext ? copy.unlockTitle : copy.account;
     open.textContent = profile?.username || copy.account;
-    close.textContent = copy.close;
+    close.setAttribute('aria-label', copy.close);
+    close.title = copy.close;
     if (profile) update(profile);
     if (dialog.open && profile && !busy) {
       if (unlockContext) renderUnlock();
