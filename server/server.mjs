@@ -34,6 +34,8 @@ import {
 
 export const COOKIE_NAME = 'sq_session';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const FREE_TRIAL_TOYS = ['sweetpotato', 'pineapple', 'peach', 'diy'];
+export const FREE_TRIAL_THRESHOLD_PCT = 60;
 const MAX_BODY = 16 * 1024;
 
 // ── 静态站点白名单 ──────────────────────────────────────
@@ -227,8 +229,14 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     };
   }
 
-  // 生效顺序：该用户的单独规则 > 已购权益 > 全局规则 > 默认开放
-  function effectiveAllowed(session, toyId) {
+  const trialSet = new Set(FREE_TRIAL_TOYS);
+
+  function isTrialToy(toyId) {
+    return trialSet.has(toyId);
+  }
+
+  // 是否拥有该玩具的永久/无限使用权（不含免费单次试玩）
+  function hasFullAccess(session, toyId) {
     const username = session && session.kind === 'user' ? session.username : null;
     if (username) {
       const r = store.getRule('user', username.toLowerCase(), toyId);
@@ -238,6 +246,50 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     const g = store.getRule('global', '', toyId);
     if (g !== undefined) return g;
     return true;
+  }
+
+  // 是否属于"单次免费试玩模式"（未购、无个人特权、全局未免费开放的指定试玩款，或虽全局开放但属于指定试玩款且未购/无个人授权）
+  // 注意：若管理员对某用户单独禁止（user rule === false），则连试玩也不允许。
+  function isTrialOnly(session, toyId) {
+    if (!isTrialToy(toyId)) return false;
+    const username = session && session.kind === 'user' ? session.username : null;
+    if (username) {
+      const r = store.getRule('user', username.toLowerCase(), toyId);
+      if (r !== undefined) return false; // 个人规则优先：true=永久无限，false=彻底禁用
+      if (hasEntitlement(store, session.userId, toyId)) return false; // 已购：永久无限
+    }
+    // 全局规则如果显式禁止（allowed === 0），仍尊重全局禁用以保持向后兼容（管理员手动禁用时生效）
+    const g = store.getRule('global', '', toyId);
+    if (g === false) return false;
+    return true;
+  }
+
+  // 生效顺序：该用户的单独规则 > 已购权益 > 全局规则 > 默认开放
+  function effectiveAllowed(session, toyId) {
+    return hasFullAccess(session, toyId);
+  }
+
+  // 判断当前身份对某玩具的访问与重置能力：
+  // - full: 已购 / 个人授权 / 非试玩且全局开放 -> 进入与重置均无限制
+  // - trial: 指定免费试玩款且未购 -> 进入永远允许（退出可续玩），达到阈值后 Reset 需要购买
+  function accessInfo(session, toyId) {
+    const allowed = effectiveAllowed(session, toyId);
+    if (!allowed) {
+      return { allowed: false, unlimited: false, trial: false, consumed: false, maxPct: 0, canReset: false };
+    }
+    if (!isTrialOnly(session, toyId)) {
+      return { allowed: true, unlimited: true, trial: false, consumed: false, maxPct: 0, canReset: true };
+    }
+    const prog = session ? store.getTrialProgress(ownerKey(session), toyId) : null;
+    const consumed = Boolean(prog && prog.consumedAt != null);
+    return {
+      allowed: true,
+      unlimited: false,
+      trial: true,
+      consumed,
+      maxPct: prog ? prog.maxPct : 0,
+      canReset: !consumed,
+    };
   }
 
   function allowedList(session) {
@@ -277,11 +329,27 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
   function mePayload(session) {
     const username = session && session.kind === 'user' ? session.username : null;
     const owned = session && session.kind === 'user' ? [...userEntitlements(store, session.userId)] : [];
+    const owner = ownerKey(session);
+    const trialMap = new Map(store.listTrialProgress(owner).map(t => [t.toyId, t]));
+    const trials = {};
+    for (const id of FREE_TRIAL_TOYS) {
+      if (!baseToys().includes(id)) continue;
+      if (!isTrialOnly(session, id)) continue;
+      const prog = trialMap.get(id);
+      const consumed = Boolean(prog && prog.consumedAt != null);
+      trials[id] = {
+        maxPct: prog ? prog.maxPct : 0,
+        consumed,
+        canReset: !consumed,
+      };
+    }
     return {
       username,
       allowed: allowedList(session),
       entitlements: owned,
-      history: store.history(ownerKey(session)),
+      trialThreshold: FREE_TRIAL_THRESHOLD_PCT,
+      trials,
+      history: store.history(owner),
     };
   }
 
@@ -321,6 +389,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     if (old) {
       if (old.kind === 'guest') {
         store.migratePlays(`guest:${old.id}`, `user:${user.id}`);
+        store.migrateTrials(`guest:${old.id}`, `user:${user.id}`);
         migrateActivity(store, `guest:${old.id}`, `user:${user.id}`);
       }
       store.deleteSession(old.id);
@@ -370,13 +439,53 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     }
 
     if (pathname === '/api/access') {
-      const { toyId } = body;
+      const { toyId, action } = body;
       if (!isValidToyId(toyId) || !baseToys().includes(toyId)) return sendError(res, 400, 'invalid_toy');
       const s = currentSession(req);
-      if (!effectiveAllowed(s, toyId)) {
+      const info = accessInfo(s, toyId);
+      if (!info.allowed) {
         return sendError(res, 403, 'forbidden');
       }
+      if (action === 'reset') {
+        if (!info.canReset) return sendError(res, 403, 'trial_consumed');
+        return sendJson(res, 200, {
+          allowed: true,
+          toyId,
+          trial: info.trial,
+          consumed: info.consumed,
+          canReset: info.canReset,
+        });
+      }
       return sendJson(res, 200, { allowed: true, toyId });
+    }
+
+    if (pathname === '/api/trial') {
+      const { toyId, pct } = body;
+      if (!isValidToyId(toyId) || !baseToys().includes(toyId)) return sendError(res, 400, 'invalid_toy');
+      if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+        return sendError(res, 400, 'invalid_progress');
+      }
+      const s = ensureSession(req, res);
+      if (!effectiveAllowed(s, toyId)) return sendError(res, 403, 'forbidden');
+      if (!isTrialOnly(s, toyId)) {
+        return sendJson(res, 200, {
+          ok: true,
+          trial: false,
+          consumed: false,
+          canReset: true,
+          maxPct: Math.round(pct),
+        });
+      }
+      const prog = store.recordTrialProgress(ownerKey(s), toyId, pct, FREE_TRIAL_THRESHOLD_PCT, now());
+      const consumed = Boolean(prog && prog.consumedAt != null);
+      return sendJson(res, 200, {
+        ok: true,
+        trial: true,
+        consumed,
+        canReset: !consumed,
+        maxPct: prog ? prog.maxPct : 0,
+        threshold: FREE_TRIAL_THRESHOLD_PCT,
+      });
     }
 
     if (pathname === '/api/play') {
@@ -510,7 +619,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       const s = currentSession(req);
       return sendJson(res, 200, getShopPayload(store, s, pancake));
     }
-    const postPaths = ['/api/register', '/api/login', '/api/logout', '/api/play', '/api/access', '/api/activity', '/api/shop/checkout', '/api/shop/sync'];
+    const postPaths = ['/api/register', '/api/login', '/api/logout', '/api/play', '/api/access', '/api/trial', '/api/activity', '/api/shop/checkout', '/api/shop/sync'];
     if (postPaths.includes(pathname)) {
       if (req.method !== 'POST') return sendError(res, 405, 'method_not_allowed');
       if (isCrossOrigin(req)) return sendError(res, 403, 'cross_origin');

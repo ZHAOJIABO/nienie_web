@@ -12,10 +12,10 @@ const TAB_LABELS = {
 
 const PRICING_PLANS = [
   {
-    name: 'Free Play',
+    name: 'Free Trial',
     price: '$0',
     cycle: 'Free · No card required',
-    desc: 'Play standard browser 3D ASMR squishy toys directly with no payment required.',
+    desc: 'One full free play each on 3 featured crispy squishies (Sweet Potato, Pineapple Bun, White Peach) plus 1 full DIY Wax-Dip Studio creation — including unlimited pressing, peeling, chilling, ASMR audio & video recording. Unlock permanently to reset and replay anytime.',
   },
   {
     name: 'Single Squishy Unlock',

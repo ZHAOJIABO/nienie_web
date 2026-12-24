@@ -2540,11 +2540,8 @@ function peelWaxAt(pt, hitN, dragVel) {
   updateCrackHud();
 }
 
-function updateCrackHud() {
-  const hud = document.getElementById('crackHud');
-  if (!hud) return;
-  if (!TOYS[toyName]?.wax) { hud.classList.remove('on'); return; }
-  hud.classList.add('on');
+function currentWaxCrackPct() {
+  if (!TOYS[toyName]?.wax) return 0;
   let total = 0, broken = 0;
   for (let s = 0; s < WAX.n; s++) {
     const st = waxSt[s*4];
@@ -2552,11 +2549,23 @@ function updateCrackHud() {
     total++;
     if (st >= 128 || shDet[s] > 0) broken++;
   }
-  const pct = total ? Math.round((broken / total) * 100) : 0;
+  return total ? Math.round((broken / total) * 100) : 0;
+}
+
+function updateCrackHud() {
+  const hud = document.getElementById('crackHud');
+  if (!hud) return;
+  if (!TOYS[toyName]?.wax) { hud.classList.remove('on'); return; }
+  hud.classList.add('on');
+  const pct = currentWaxCrackPct();
   const lbl = document.getElementById('crackLabel');
   const bar = document.getElementById('crackBarFill');
   if (lbl) lbl.textContent = pct >= 96 ? t('crack.done') : t('crack.progress', { pct });
   if (bar) bar.style.width = pct + '%';
+  if (playing && pct > 0 && typeof account !== 'undefined' && account) {
+    account.reportProgress(toyName, pct);
+    updateResetButtonUi();
+  }
   if (pct >= 96 && !PRO.allCrushedNotified && playing) {
     PRO.allCrushedNotified = true;
     sfx.allCrushed();
@@ -4191,27 +4200,182 @@ function updateToyTitle() {
   const card = document.querySelector(`.card[data-toy="${toyName}"]`);
   el.textContent = (card && card.dataset.name) || t('toy.' + toyName);
 }
+const TRIAL_SNAP_PREFIX = 'nie-trial-snap-v1:';
+function toySnapKey(id) { return TRIAL_SNAP_PREFIX + id; }
+
+function encodeI16(arr, scale) {
+  const out = new Array(arr.length);
+  for (let i = 0; i < arr.length; i++) out[i] = Math.round(arr[i] * scale);
+  return out;
+}
+function decodeI16(src, dst, scale) {
+  if (!Array.isArray(src) || src.length !== dst.length) return false;
+  for (let i = 0; i < dst.length; i++) dst[i] = src[i] / scale;
+  return true;
+}
+
+function saveTrialSnapshot(id = toyName) {
+  if (!id || !playing || !TOYS[id]?.wax) return;
+  if (!account.isTrialOnly(id)) return;
+  const pct = currentWaxCrackPct();
+  if (pct <= 0) return;
+  try {
+    const waxState = new Array(WAX.n);
+    const det = new Array(WAX.n);
+    const detached = [];
+    for (let s = 0; s < WAX.n; s++) {
+      waxState[s] = waxSt[s * 4];
+      det[s] = shDet[s];
+      if (shDet[s] === 1) {
+        const qv = shQuat[s];
+        detached.push([
+          s,
+          Math.round(shPos[s * 3] * 1000),
+          Math.round(shPos[s * 3 + 1] * 1000),
+          Math.round(shPos[s * 3 + 2] * 1000),
+          Math.round(qv.x * 1000),
+          Math.round(qv.y * 1000),
+          Math.round(qv.z * 1000),
+          Math.round(qv.w * 1000),
+        ]);
+      }
+    }
+    const snap = {
+      v: 1,
+      n: N,
+      wn: WAX.n,
+      pct,
+      diy: id === 'diy' ? { ...PRO.diy } : null,
+      pos: encodeI16(pos, 1000),
+      q: encodeI16(q, 1000),
+      wax: waxState,
+      det,
+      detached,
+      volScale,
+      yolkLeft: TOYS[id].yolk ? YOLK.left : null,
+      yolkAbsorbed: TOYS[id].yolk ? YOLK.absorbed : null,
+      yolkHoles: TOYS[id].yolk ? [...YOLK.holes] : null,
+    };
+    localStorage.setItem(toySnapKey(id), JSON.stringify(snap));
+  } catch {}
+}
+
+function clearTrialSnapshot(id) {
+  try { localStorage.removeItem(toySnapKey(id)); } catch {}
+}
+
+function restoreTrialSnapshot(id) {
+  if (!id || !TOYS[id]?.wax || !account.isTrialOnly(id)) return false;
+  let snap;
+  try {
+    const raw = localStorage.getItem(toySnapKey(id));
+    if (raw) snap = JSON.parse(raw);
+  } catch { snap = null; }
+  if (snap && snap.v === 1 && snap.n === N && snap.wn === WAX.n) {
+    if (id === 'diy' && snap.diy) {
+      Object.assign(PRO.diy, snap.diy);
+      saveDiyRecipe();
+      syncDiyDrawerUi();
+      syncDiyToyConfig();
+      loadToy('diy');
+    }
+    if (!decodeI16(snap.pos, pos, 1000) || !decodeI16(snap.q, q, 1000)) return false;
+    prev.set(pos);
+    vel.fill(0);
+    for (let s = 0; s < WAX.n; s++) {
+      waxSt[s * 4] = snap.wax?.[s] ?? 0;
+      shDet[s] = snap.det?.[s] ?? 0;
+      shBounced[s] = shDet[s] === 1 ? 1 : 0;
+    }
+    shVel.fill(0);
+    shAng.fill(0);
+    if (Array.isArray(snap.detached)) {
+      for (const item of snap.detached) {
+        const s = item[0];
+        if (s < 0 || s >= WAX.n) continue;
+        shPos[s * 3] = item[1] / 1000;
+        shPos[s * 3 + 1] = Math.max(0.034, item[2] / 1000);
+        shPos[s * 3 + 2] = item[3] / 1000;
+        shQuat[s].set(item[4] / 1000, item[5] / 1000, item[6] / 1000, item[7] / 1000).normalize();
+      }
+    }
+    if (typeof snap.volScale === 'number' && Number.isFinite(snap.volScale)) volScale = snap.volScale;
+    if (TOYS[id].yolk && Array.isArray(snap.yolkHoles)) {
+      YOLK.left = Math.max(0, Math.min(YOLK.total, Number(snap.yolkLeft ?? YOLK.total)));
+      YOLK.absorbed = Math.max(0, Number(snap.yolkAbsorbed ?? 0));
+      YOLK.holes.length = 0;
+      for (let i = 0; i < Math.min(YOLK.maxHoles, snap.yolkHoles.length); i++) {
+        const best = snap.yolkHoles[i];
+        if (best >= 0 && best < N) {
+          YOLK.holes.push(best);
+          faceU.holes.value[i].set(dirs[best * 3], dirs[best * 3 + 1], dirs[best * 3 + 2], Math.cos(YOLK.holeR));
+        }
+      }
+    }
+    PRO.allCrushedNotified = (snap.pct || 0) >= 96;
+    syncMesh();
+    shellUpdate();
+    updateToppings();
+    updateCrackHud();
+    return true;
+  }
+  // 服务端已记录该款试玩已消耗但本地快照丢失（例如换浏览器/清缓存登录同一账号）：
+  // 保留已破碎状态，避免刷新或清缓存绕过 Reset 付费点。
+  const serverTrial = account.getTrialInfo(id);
+  if (serverTrial?.consumed) {
+    const targetPct = Math.max(serverTrial.maxPct || 60, 60);
+    const targetCount = Math.min(WAX.n, Math.ceil((WAX.n * targetPct) / 100));
+    let done = 0;
+    for (let s = 0; s < WAX.n && done < targetCount; s++) {
+      if (waxSt[s * 4] === 1) continue;
+      waxSt[s * 4] = 255;
+      done++;
+    }
+    PRO.allCrushedNotified = targetPct >= 96;
+    shellUpdate();
+    updateToppings();
+    updateCrackHud();
+    return true;
+  }
+  return false;
+}
+
+function updateResetButtonUi() {
+  const btn = document.getElementById('reset');
+  if (!btn || !playing) return;
+  const lockedReset = account.isTrialOnly(toyName) && !account.canResetToy(toyName);
+  btn.classList.toggle('reset-locked', lockedReset);
+}
+
 function enterToy(el) {
-  loadToy(el.dataset.toy); hintStart(TOYS[el.dataset.toy]);
+  const id = el.dataset.toy;
+  loadToy(id);
+  const restored = restoreTrialSnapshot(id);
+  hintStart(TOYS[id]);
   document.body.classList.add('playing'); playing = true;
   updateToyTitle();
+  updateResetButtonUi();
   resize(); homeCam();
-  if (TOYS[el.dataset.toy].top) { camera.position.set(0, 4.3, 4.3); controls.target.set(0, 0.25, 0); controls.update(); }      // 扁平的捏捏：从斜上方看
-  if (innerWidth < innerHeight * 0.8 && !TOYS[el.dataset.toy].fluid) {      // 手机竖屏：镜头再拉近，捏捏看起来大 20%；但横着很长的（胡萝卜、热狗）拉近到刚好不出屏幕为止
+  if (TOYS[id].top) { camera.position.set(0, 4.3, 4.3); controls.target.set(0, 0.25, 0); controls.update(); }      // 扁平的捏捏：从斜上方看
+  if (innerWidth < innerHeight * 0.8 && !TOYS[id].fluid) {      // 手机竖屏：镜头再拉近，捏捏看起来大 20%；但横着很长的（胡萝卜、热狗）拉近到刚好不出屏幕为止
     camera.updateMatrixWorld(true); let e = 0.01; const v = new THREE.Vector3();
     for (let i = 0; i < N * 3; i += 9) e = Math.max(e, Math.abs(v.set(pos[i], pos[i+1], pos[i+2]).project(camera).x));
     camera.position.sub(controls.target).multiplyScalar(1 / Math.min(1.2, 0.93 / e)).add(controls.target); controls.update();
   }
+  if (restored) showToast(t('trial.resumed'));
 }
 const account = createAccount(showToast);
 for (const el of document.querySelectorAll('.card[data-toy]')) {
   el.onclick = () => account.start(el.dataset.toy, () => enterToy(el));
 }
-document.getElementById('reset').onclick = () => account.start(toyName, () => {        // 重置：当前这只恢复成全新的，视角也回正
+document.getElementById('reset').onclick = () => account.requestReset(toyName, () => {        // 重置：当前这只恢复成全新的，视角也回正（免费试玩满阈值后需购买）
+  clearTrialSnapshot(toyName);
   loadToy(toyName); homeCam();
+  updateResetButtonUi();
   showToast(t('toast.reset'));
 });
 document.getElementById('back').onclick = () => {
+  saveTrialSnapshot(toyName);
   account.end();
   if (recorder.active) recorder.stop();
   document.getElementById('diyDrawer').classList.remove('open');
@@ -4219,6 +4383,10 @@ document.getElementById('back').onclick = () => {
   fingers.length = 0; touches.clear(); controls.enabled = true;
   playing = false; document.body.classList.remove('playing'); hintStop(); updateToyTitle();
 };
+window.addEventListener('pagehide', () => saveTrialSnapshot(toyName));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && playing) saveTrialSnapshot(toyName);
+});
 
 // ───────────────────────── Pro 交互：冷藏温度 / 托盘材质 / ASMR / DIY 淋蜡工坊 / 一键录屏 ─────────────────────────
 function updateTempUi() {
@@ -4319,18 +4487,28 @@ function applyDiyCam() {
 }
 function openDiyStudio() {
   syncDiyToyConfig();
+  let restored = false;
   if (!playing) {
     loadToy('diy');
+    restored = restoreTrialSnapshot('diy');
     document.body.classList.add('playing');
     playing = true;
     resize();
     homeCam();
   } else if (toyName !== 'diy') {
     loadToy('diy');
+    restored = restoreTrialSnapshot('diy');
     homeCam();
   }
   updateToyTitle();
+  updateResetButtonUi();
   syncDiyDrawerUi();
+  const diyLockedForEdit = account.isTrialOnly('diy') && !account.canResetToy('diy');
+  if (restored && diyLockedForEdit) {
+    showToast(t('trial.resumed'));
+    return;
+  }
+  if (restored) showToast(t('trial.resumed'));
   diyDrawer.classList.add('open');
   document.getElementById('btnDiy').classList.add('on');
   applyDiyCam();
@@ -4341,11 +4519,32 @@ function closeDiyStudio() {
   document.getElementById('btnDiy').classList.remove('on');
   if (playing) homeCam();
 }
+function runDiyRebuild(afterRebuild) {
+  if (account.isTrialOnly('diy') && !account.canResetToy('diy')) {
+    account.requestReset('diy', () => {
+      clearTrialSnapshot('diy');
+      afterRebuild();
+      updateResetButtonUi();
+    });
+    return;
+  }
+  afterRebuild();
+}
 document.getElementById('openDiyHome').onclick = () => account.start('diy', openDiyStudio);
 document.getElementById('btnDiy').onclick = () => {
   if (diyDrawer.classList.contains('open')) closeDiyStudio();
-  else if (toyName === 'diy') openDiyStudio();
-  else account.start('diy', openDiyStudio);
+  else if (toyName === 'diy') {
+    if (account.isTrialOnly('diy') && !account.canResetToy('diy')) {
+      account.requestReset('diy', () => {
+        clearTrialSnapshot('diy');
+        loadToy('diy');
+        updateResetButtonUi();
+        openDiyStudio();
+      });
+    } else {
+      openDiyStudio();
+    }
+  } else account.start('diy', openDiyStudio);
 };
 document.getElementById('diyClose').onclick = closeDiyStudio;
 
@@ -4353,11 +4552,14 @@ for (const grp of diyDrawer.querySelectorAll('[data-diy]')) {
   const key = grp.dataset.diy;
   for (const b of grp.querySelectorAll('button[data-val]')) {
     b.onclick = () => {
-      PRO.diy[key] = key === 'waxLayers' ? Number(b.dataset.val) : b.dataset.val;
-      saveDiyRecipe();
-      syncDiyDrawerUi();
-      syncDiyToyConfig();
-      loadToy('diy');
+      runDiyRebuild(() => {
+        PRO.diy[key] = key === 'waxLayers' ? Number(b.dataset.val) : b.dataset.val;
+        saveDiyRecipe();
+        syncDiyDrawerUi();
+        syncDiyToyConfig();
+        clearTrialSnapshot('diy');
+        loadToy('diy');
+      });
     };
   }
 }
@@ -4369,18 +4571,24 @@ document.getElementById('diyClearSlider').oninput = e => {
   applyShellTempLook();
 };
 document.getElementById('diyDipBtn').onclick = () => {
-  syncDiyToyConfig();
-  loadToy('diy');
-  PRO.dipAnim = 1.0;
-  sfx.dip();
-  showToast(t('diy.dipToast', { n: PRO.diy.waxLayers }));
+  runDiyRebuild(() => {
+    syncDiyToyConfig();
+    clearTrialSnapshot('diy');
+    loadToy('diy');
+    PRO.dipAnim = 1.0;
+    sfx.dip();
+    showToast(t('diy.dipToast', { n: PRO.diy.waxLayers }));
+  });
 };
 document.getElementById('diyChillPlay').onclick = () => {
-  account.reset('diy');
-  syncDiyToyConfig();
-  loadToy('diy');
-  setTempMode('chilled', true);
-  closeDiyStudio();
+  runDiyRebuild(() => {
+    account.reset('diy');
+    syncDiyToyConfig();
+    clearTrialSnapshot('diy');
+    loadToy('diy');
+    setTempMode('chilled', true);
+    closeDiyStudio();
+  });
 };
 
 // 一键录制 3D + ASMR 立体声视频

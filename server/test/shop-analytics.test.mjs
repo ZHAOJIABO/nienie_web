@@ -362,3 +362,114 @@ test('analytics tracks popular toys, play duration, guest migration and D1 reten
     await srv.cleanup();
   }
 });
+
+test('free trial allows 1 full play (60% threshold), gates reset after consumption, migrates guest trials, and unlocks on purchase or grant', async () => {
+  const clock = Date.UTC(2026, 11, 24, 10, 0, 0);
+  const mockSecret = 'trial-secret-for-unit-testing-12345';
+  const srv = await startServer({
+    now: () => clock,
+    env: { PANCAKE_MODE: 'mock', PANCAKE_MOCK_SECRET: mockSecret },
+  });
+
+  try {
+    const admin = new Client(srv.baseUrl);
+    const guest = new Client(srv.baseUrl);
+
+    assert.equal((await admin.req('/api/register', { method: 'POST', body: { username: 'boss', password: 'password123' } })).status, 200);
+    setAdmin(srv.app.store, srv.app.store.findUserByUsername('boss'), true);
+    assert.equal((await admin.req('/api/login', { method: 'POST', body: { username: 'boss', password: 'password123' } })).status, 200);
+    assert.equal((await admin.req('/api/admin/product', { method: 'POST', body: { sku: 'fruit', active: true } })).status, 200);
+
+    // 1. Opening a trial toy does NOT consume trial; /api/me exposes 4 trial toys with threshold 60
+    const me0 = await guest.req('/api/me');
+    assert.equal(me0.status, 200);
+    assert.equal(me0.json.trialThreshold, 60);
+    assert.deepEqual(Object.keys(me0.json.trials).sort(), ['diy', 'peach', 'pineapple', 'sweetpotato']);
+    assert.equal(me0.json.trials.peach.consumed, false);
+    assert.equal(me0.json.trials.peach.canReset, true);
+
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'peach' } })).status, 200);
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'peach', action: 'reset' } })).status, 200);
+
+    // 2. Light / accidental touch (< 60%) does NOT consume trial; reset still allowed
+    const pLow = await guest.req('/api/trial', { method: 'POST', body: { toyId: 'peach', pct: 35 } });
+    assert.equal(pLow.status, 200);
+    assert.equal(pLow.json.consumed, false);
+    assert.equal(pLow.json.canReset, true);
+    assert.equal(pLow.json.maxPct, 35);
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'peach', action: 'reset' } })).status, 200);
+
+    // Invalid progress rejected
+    assert.equal((await guest.req('/api/trial', { method: 'POST', body: { toyId: 'peach', pct: 150 } })).status, 400);
+    assert.equal((await guest.req('/api/trial', { method: 'POST', body: { toyId: 'peach', pct: -1 } })).status, 400);
+
+    // 3. Reaching >= 60% marks trial consumed: re-entering (resume) still allowed, Reset blocked with trial_consumed
+    const pDone = await guest.req('/api/trial', { method: 'POST', body: { toyId: 'peach', pct: 60 } });
+    assert.equal(pDone.status, 200);
+    assert.equal(pDone.json.consumed, true);
+    assert.equal(pDone.json.canReset, false);
+
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'peach' } })).status, 200);
+    const resetBlocked = await guest.req('/api/access', { method: 'POST', body: { toyId: 'peach', action: 'reset' } });
+    assert.equal(resetBlocked.status, 403);
+    assert.equal(resetBlocked.json.error, 'trial_consumed');
+
+    // Other trial toys remain unconsumed
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'sweetpotato', action: 'reset' } })).status, 200);
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'diy', action: 'reset' } })).status, 200);
+
+    // 4. DIY trial follows the exact same 60% consumption rule
+    const diyDone = await guest.req('/api/trial', { method: 'POST', body: { toyId: 'diy', pct: 72 } });
+    assert.equal(diyDone.status, 200);
+    assert.equal(diyDone.json.consumed, true);
+    const diyResetBlocked = await guest.req('/api/access', { method: 'POST', body: { toyId: 'diy', action: 'reset' } });
+    assert.equal(diyResetBlocked.status, 403);
+    assert.equal(diyResetBlocked.json.error, 'trial_consumed');
+
+    // 5. Guest registering migrates consumed trial state (no free reset via sign-up)
+    const reg = await guest.req('/api/register', { method: 'POST', body: { username: 'trialplayer', password: 'password123' } });
+    assert.equal(reg.status, 200);
+    assert.equal(reg.json.trials.peach.consumed, true);
+    assert.equal(reg.json.trials.diy.consumed, true);
+    assert.equal(reg.json.trials.sweetpotato.consumed, false);
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'peach', action: 'reset' } })).status, 403);
+
+    // 6. Purchasing fruit pack unlocks unlimited resets for peach (removes peach from trials)
+    const checkout = await guest.req('/api/shop/checkout', {
+      method: 'POST',
+      body: { sku: 'fruit', requestId: crypto.randomUUID() },
+    });
+    assert.equal(checkout.status, 200);
+    const paidBuf = Buffer.from(JSON.stringify({
+      eventId: 'evt-trial-paid-1',
+      eventType: 'order.completed',
+      mode: 'test',
+      data: {
+        orderMerchantExternalId: checkout.json.orderId,
+        orderId: 'po-trial-1',
+        chargedAmount: '3.99',
+        currency: 'USD',
+      },
+    }), 'utf8');
+    const wh = await guest.req('/api/shop/webhook', {
+      method: 'POST',
+      rawBody: paidBuf,
+      headers: createMockWebhookHeaders(paidBuf, mockSecret, clock, 'order.completed'),
+    });
+    assert.equal(wh.status, 200);
+
+    const mePaid = await guest.req('/api/me');
+    assert.equal(mePaid.json.trials.peach, undefined);
+    assert.equal(mePaid.json.trials.diy.consumed, true);
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'peach', action: 'reset' } })).status, 200);
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'diy', action: 'reset' } })).status, 403);
+
+    // 7. Admin granting user-level override for diy also unlocks unlimited resets
+    assert.equal((await admin.req('/api/admin/rule', { method: 'POST', body: { username: 'trialplayer', toyId: 'diy', allowed: true } })).status, 200);
+    assert.equal((await guest.req('/api/access', { method: 'POST', body: { toyId: 'diy', action: 'reset' } })).status, 200);
+    const meGranted = await guest.req('/api/me');
+    assert.equal(meGranted.json.trials.diy, undefined);
+  } finally {
+    await srv.cleanup();
+  }
+});

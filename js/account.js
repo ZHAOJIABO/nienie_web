@@ -25,6 +25,13 @@ const messages = {
     unlockNoPack: 'This squishy is not yet available in any active pack.',
     unlockReadyTitle: 'Unlocked!', unlockReadyDesc: 'This squishy is already unlocked on your account.',
     unlockPlayNow: 'Play now', unlockAllPacks: 'View all packs',
+    trialResetTitle: 'Play Again Unlimited',
+    trialResetSubtitle: 'You’ve completed your 1 free full experience. Unlock permanently for unlimited resets.',
+    trialResetDiySubtitle: 'You’ve completed your 1 free DIY creation & squish. Unlock DIY Studio permanently for unlimited creations & resets.',
+    trialResetChoosePack: 'Unlock unlimited resets with a one-time purchase:',
+    trialResetPlayNow: 'Reset & play again',
+    trialBadgeFree: '1 Free Play',
+    trialBadgeUsed: 'Tried · Unlock to Reset',
   },
   zh: {
     account: '我的收藏馆', guest: '游客', close: '关闭', login: '登录', register: '创建账号', logout: '退出登录',
@@ -49,6 +56,13 @@ const messages = {
     unlockNoPack: '这只捏捏暂未上架对应礼包，敬请期待。',
     unlockReadyTitle: '已解锁！', unlockReadyDesc: '当前账号已拥有这只捏捏，可以直接开始玩。',
     unlockPlayNow: '立刻去捏', unlockAllPacks: '查看全部礼包',
+    trialResetTitle: '想再捏一次？',
+    trialResetSubtitle: '你已完成这只捏捏的免费完整体验！一次性买断即可永久无限重置。',
+    trialResetDiySubtitle: '你已完成免费 DIY 制作与捏碎体验！一次性买断 DIY 工坊即可永久无限创作与重置。',
+    trialResetChoosePack: '选择礼包即可立即解锁无限重置：',
+    trialResetPlayNow: '立刻重置再捏',
+    trialBadgeFree: '免费体验 1 次',
+    trialBadgeUsed: '已体验 · 购后可重置',
   },
 };
 let copy = messages[locale] || messages.en;
@@ -56,9 +70,13 @@ let copy = messages[locale] || messages.en;
 async function api(path, body) {
   const response = await fetch(`/api/${path}`, {
     cache: 'no-store', signal: AbortSignal.timeout(12000),
-    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: path === 'play' || path === 'activity' }),
+    ...(body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: path === 'play' || path === 'activity' || path === 'trial' }),
   });
-  if (!response.ok) throw Object.assign(new Error(path), { status: response.status });
+  if (!response.ok) {
+    let code = '';
+    try { code = (await response.json())?.error || ''; } catch {}
+    throw Object.assign(new Error(path), { status: response.status, code });
+  }
   return response.json();
 }
 
@@ -160,10 +178,24 @@ export function createAccount(toast) {
   }
   function update(me) {
     profile = me;
+    const trials = me.trials || {};
     for (const [id, card] of toys) {
       if (!card) continue;
       const locked = !me.allowed.includes(id);
+      const trialInfo = !locked ? trials[id] : null;
       card.classList.toggle('locked-toy', locked);
+      card.classList.toggle('trial-toy', !!trialInfo);
+      card.classList.toggle('trial-used', Boolean(trialInfo?.consumed));
+      let badge = card.querySelector('.trial-pill');
+      if (trialInfo) {
+        if (!badge) {
+          badge = element('span', '', 'trial-pill');
+          card.append(badge);
+        }
+        badge.textContent = trialInfo.consumed ? copy.trialBadgeUsed : copy.trialBadgeFree;
+      } else if (badge) {
+        badge.remove();
+      }
       if (locked) {
         card.setAttribute('aria-label', `${toyLabel(id)} (${copy.locked})`);
       } else {
@@ -259,10 +291,16 @@ export function createAccount(toast) {
   }
   function renderUnlock() {
     if (!unlockContext) return overview();
-    const { toyId, enter } = unlockContext;
+    const { toyId, enter, reason = 'locked' } = unlockContext;
+    const isResetGate = reason === 'trial_reset';
     const toyName = toyLabel(toyId);
-    const unlocked = !!profile?.allowed?.includes(toyId);
-    title.textContent = unlocked ? copy.unlockReadyTitle : copy.unlockTitle;
+    const trialInfo = profile?.trials?.[toyId];
+    const unlocked = isResetGate
+      ? (!!profile?.allowed?.includes(toyId) && (!trialInfo || trialInfo.canReset))
+      : !!profile?.allowed?.includes(toyId);
+    title.textContent = unlocked
+      ? copy.unlockReadyTitle
+      : (isResetGate ? copy.trialResetTitle : copy.unlockTitle);
     content.replaceChildren();
 
     const hero = element('div', '', 'unlock-hero');
@@ -274,16 +312,19 @@ export function createAccount(toast) {
       hero.append(toyThumbEl(toyId, null, 'unlock-thumb'));
     }
     const heroText = element('div');
+    const lockedSubtitle = isResetGate
+      ? (toyId === 'diy' ? copy.trialResetDiySubtitle : copy.trialResetSubtitle)
+      : copy.unlockSubtitle;
     heroText.append(
       element('strong', toyName),
-      element('small', unlocked ? copy.unlockReadyDesc : copy.unlockSubtitle),
+      element('small', unlocked ? copy.unlockReadyDesc : lockedSubtitle),
     );
     hero.append(heroText);
     content.append(hero);
 
     if (unlocked) {
       const actions = element('div', '', 'unlock-actions');
-      actions.append(action(copy.unlockPlayNow, () => {
+      actions.append(action(isResetGate ? copy.trialResetPlayNow : copy.unlockPlayNow, () => {
         const nextEnter = enter;
         dialog.close();
         if (nextEnter) {
@@ -315,7 +356,7 @@ export function createAccount(toast) {
       return;
     }
 
-    content.append(element('p', copy.unlockChoosePack));
+    content.append(element('p', isResetGate ? copy.trialResetChoosePack : copy.unlockChoosePack));
     matching.forEach((p, idx) => {
       const card = element('div', '', idx === 0 ? 'pack-card featured' : 'pack-card');
       const top = element('div', '', 'pack-top');
@@ -344,10 +385,10 @@ export function createAccount(toast) {
       content.append(element('p', copy.shopSandboxNote, 'unlock-foot'));
     }
   }
-  async function openUnlockDialog(toyId, enter) {
+  async function openUnlockDialog(toyId, enter, reason = 'locked') {
     if (busy || dialog.open) return;
-    unlockContext = { toyId, enter };
-    title.textContent = copy.unlockTitle;
+    unlockContext = { toyId, enter, reason };
+    title.textContent = reason === 'trial_reset' ? copy.trialResetTitle : copy.unlockTitle;
     dialog.showModal();
     status.textContent = copy.loading;
     content.replaceChildren();
@@ -357,7 +398,7 @@ export function createAccount(toast) {
       status.textContent = '';
     } catch {
       status.textContent = copy.network;
-      content.replaceChildren(action(copy.retry, () => openUnlockDialog(toyId, enter)));
+      content.replaceChildren(action(copy.retry, () => openUnlockDialog(toyId, enter, reason)));
     }
   }
   function authForm(path) {
@@ -507,6 +548,31 @@ export function createAccount(toast) {
 
   // A play starts at the first actual hit, never during thumbnail generation or orbiting.
   let current, pending = false, generation = 0;
+  function getTrialInfo(toyId) {
+    return profile?.trials?.[toyId] || null;
+  }
+  function isTrialOnly(toyId) {
+    return Boolean(getTrialInfo(toyId));
+  }
+  function canResetToy(toyId) {
+    const info = getTrialInfo(toyId);
+    return !info || info.canReset;
+  }
+  function trialThreshold() {
+    return Number(profile?.trialThreshold) || 60;
+  }
+  function applyLocalTrialState(toyId, maxPct, consumed) {
+    if (!profile?.trials?.[toyId]) return;
+    const prev = profile.trials[toyId];
+    const nextMax = Math.max(prev.maxPct || 0, Math.round(maxPct || 0));
+    const nextConsumed = Boolean(prev.consumed || consumed || nextMax >= trialThreshold());
+    profile.trials[toyId] = {
+      maxPct: nextMax,
+      consumed: nextConsumed,
+      canReset: !nextConsumed,
+    };
+    update(profile);
+  }
   function flushActivity(play = current) {
     if (!play || !play.recorded || !play.playId || !play.startedAt) return;
     if (play.visibleSince) {
@@ -521,25 +587,41 @@ export function createAccount(toast) {
   }
   function reset(toyId) {
     flushActivity(current);
-    current = { toyId, recorded: false, activeMs: 0, visibleSince: 0, startedAt: 0, reportedMs: 0 };
+    current = {
+      toyId,
+      recorded: false,
+      activeMs: 0,
+      visibleSince: 0,
+      startedAt: 0,
+      reportedMs: 0,
+      reportedTrialPct: 0,
+      trialConsumedSent: false,
+    };
   }
-  async function start(toyId, enter) {
+  async function start(toyId, enter, opts = {}) {
     if (pending || busy || dialog.open) return;
+    const isReset = opts?.action === 'reset';
     if (profile && !profile.allowed.includes(toyId)) {
-      openUnlockDialog(toyId, enter);
+      openUnlockDialog(toyId, enter, 'locked');
+      return;
+    }
+    if (isReset && profile && !canResetToy(toyId)) {
+      openUnlockDialog(toyId, enter, 'trial_reset');
       return;
     }
     pending = true;
     const request = generation;
     const timer = setTimeout(() => toast(copy.checking), 500);
     let forbidden = false;
+    let denyReason = 'locked';
     try {
       if (!profile || refreshing) await refresh();
-      await api('access', { toyId });
+      await api('access', isReset ? { toyId, action: 'reset' } : { toyId });
       if (!profile.allowed.includes(toyId)) refreshHome();
     } catch (e) {
       if (e.status === 403) {
         forbidden = true;
+        denyReason = e.code === 'trial_consumed' ? 'trial_reset' : 'locked';
       } else {
         toast(copy.network);
         return;
@@ -549,12 +631,44 @@ export function createAccount(toast) {
       pending = false;
     }
     if (forbidden) {
-      openUnlockDialog(toyId, enter);
+      if (denyReason === 'trial_reset') applyLocalTrialState(toyId, trialThreshold(), true);
+      openUnlockDialog(toyId, enter, denyReason);
       return;
     }
     if (dialog.open || request !== generation) return;
     reset(toyId);
     enter();
+  }
+  function requestReset(toyId, onReset) {
+    return start(toyId, onReset, { action: 'reset' });
+  }
+  function reportProgress(toyId, pct) {
+    if (!current || current.toyId !== toyId) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    if (clamped <= 0) return;
+    const info = getTrialInfo(toyId);
+    if (!info) return;
+    const threshold = trialThreshold();
+    const hitThreshold = clamped >= threshold;
+    if (hitThreshold && !info.consumed) {
+      applyLocalTrialState(toyId, clamped, true);
+    } else if (clamped > (info.maxPct || 0)) {
+      applyLocalTrialState(toyId, clamped, false);
+    }
+    const shouldSync =
+      (hitThreshold && !current.trialConsumedSent) ||
+      (clamped - (current.reportedTrialPct || 0) >= 15);
+    if (!shouldSync) return;
+    current.reportedTrialPct = Math.max(current.reportedTrialPct || 0, clamped);
+    if (hitThreshold) current.trialConsumedSent = true;
+    const write = api('trial', { toyId, pct: clamped })
+      .then(res => {
+        if (res && res.trial) applyLocalTrialState(toyId, res.maxPct, res.consumed);
+      })
+      .catch(() => {
+        if (hitThreshold) current.trialConsumedSent = false;
+      });
+    saving = Promise.all([saving, write]).then(() => {});
   }
   function hit(toyId) {
     if (!current || current.toyId !== toyId) return;
@@ -588,7 +702,21 @@ export function createAccount(toast) {
   setInterval(() => {
     if (current && current.recorded && !document.hidden) flushActivity(current);
   }, 15000);
-  return { start, hit, reset, end() { flushActivity(current); generation++; current = null; } };
+  function openTrialPaywall(toyId, onReset) {
+    openUnlockDialog(toyId, onReset, 'trial_reset');
+  }
+  return {
+    start,
+    requestReset,
+    openTrialPaywall,
+    hit,
+    reset,
+    reportProgress,
+    isTrialOnly,
+    canResetToy,
+    getTrialInfo,
+    end() { flushActivity(current); generation++; current = null; },
+  };
 }
 
 // crypto.randomUUID is absent on LAN HTTP during mobile testing.

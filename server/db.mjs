@@ -48,6 +48,16 @@ CREATE TABLE IF NOT EXISTS toy_rules (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (scope, subject, toy_id)
 );
+
+CREATE TABLE IF NOT EXISTS trial_progress (
+  owner_key TEXT NOT NULL,
+  toy_id TEXT NOT NULL,
+  max_pct INTEGER NOT NULL DEFAULT 0 CHECK (max_pct >= 0 AND max_pct <= 100),
+  consumed_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_key, toy_id)
+);
+CREATE INDEX IF NOT EXISTS idx_trial_owner ON trial_progress(owner_key);
 `;
 
 export class Store {
@@ -186,6 +196,72 @@ export class Store {
         count: Number(r.cnt),
         lastPlayedAt: new Date(Number(r.lastPlayedAt)).toISOString(),
       }));
+  }
+
+  // ── 免费试玩进度（单次完整体验）────────────────────────
+  migrateTrials(fromOwner, toOwner) {
+    const db = this.db;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        `INSERT INTO trial_progress (owner_key, toy_id, max_pct, consumed_at, updated_at)
+         SELECT ?, toy_id, max_pct, consumed_at, updated_at FROM trial_progress WHERE owner_key = ?
+         ON CONFLICT(owner_key, toy_id) DO UPDATE SET
+           max_pct = MAX(trial_progress.max_pct, excluded.max_pct),
+           consumed_at = CASE
+             WHEN trial_progress.consumed_at IS NULL THEN excluded.consumed_at
+             WHEN excluded.consumed_at IS NULL THEN trial_progress.consumed_at
+             ELSE MIN(trial_progress.consumed_at, excluded.consumed_at)
+           END,
+           updated_at = MAX(trial_progress.updated_at, excluded.updated_at)`
+      ).run(toOwner, fromOwner);
+      db.prepare('DELETE FROM trial_progress WHERE owner_key = ?').run(fromOwner);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  getTrialProgress(ownerKey, toyId) {
+    const row = this.db
+      .prepare('SELECT max_pct, consumed_at, updated_at FROM trial_progress WHERE owner_key = ? AND toy_id = ?')
+      .get(ownerKey, toyId);
+    if (!row) return null;
+    return {
+      toyId,
+      maxPct: Number(row.max_pct),
+      consumedAt: row.consumed_at == null ? null : Number(row.consumed_at),
+      updatedAt: Number(row.updated_at),
+    };
+  }
+
+  listTrialProgress(ownerKey) {
+    return this.db
+      .prepare('SELECT toy_id, max_pct, consumed_at, updated_at FROM trial_progress WHERE owner_key = ?')
+      .all(ownerKey)
+      .map(r => ({
+        toyId: r.toy_id,
+        maxPct: Number(r.max_pct),
+        consumedAt: r.consumed_at == null ? null : Number(r.consumed_at),
+        updatedAt: Number(r.updated_at),
+      }));
+  }
+
+  recordTrialProgress(ownerKey, toyId, pct, threshold, now) {
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    const consumedNow = clamped >= threshold ? now : null;
+    this.db
+      .prepare(
+        `INSERT INTO trial_progress (owner_key, toy_id, max_pct, consumed_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(owner_key, toy_id) DO UPDATE SET
+           max_pct = MAX(trial_progress.max_pct, excluded.max_pct),
+           consumed_at = COALESCE(trial_progress.consumed_at, excluded.consumed_at),
+           updated_at = excluded.updated_at`
+      )
+      .run(ownerKey, toyId, clamped, consumedNow, now);
+    return this.getTrialProgress(ownerKey, toyId);
   }
 
   // ── 授权规则 ──────────────────────────────────────────
