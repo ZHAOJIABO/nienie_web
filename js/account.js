@@ -9,7 +9,7 @@ const messages = {
     network: 'Can’t connect to the game server. Please retry.', denied: 'This toy is locked for your account.',
     failed: 'Couldn’t save this play.', invalid: 'Check your username and password.', taken: 'That username is already taken.',
     limit: 'Too many attempts. Try again later.', language: 'Language', checking: 'Checking access…',
-    shop: 'Collections & Shop (Sandbox)', shopLive: 'Collections & Shop',
+    shop: 'Collections & Shop (Sandbox)', shopLive: 'Collections & Shop', shopBtn: 'Shop',
     shopEmpty: 'All squishies are currently free to play. Paid packs are not yet enabled.',
     shopLogin: 'Sign in to preview packs or run a sandbox test checkout.',
     shopLoginLive: 'Sign in to buy packs and keep your permanent unlocks.',
@@ -60,7 +60,7 @@ const messages = {
     available: '可玩', locked: '未解锁', diy: 'DIY 工坊', loading: '加载中…', retry: '重试',
     network: '无法连接游戏服务器，请重试。', denied: '当前账号尚未解锁这只玩具。', failed: '本次记录保存失败。',
     invalid: '请检查用户名和密码。', taken: '该用户名已被使用。', limit: '尝试次数过多，请稍后再试。', language: '语言', checking: '正在检查权限…',
-    shop: '收藏礼包（沙盒预览）', shopLive: '收藏礼包',
+    shop: '收藏礼包（沙盒预览）', shopLive: '收藏礼包', shopBtn: '商店',
     shopEmpty: '当前所有捏捏均免费开放，付费礼包尚未上架。',
     shopLogin: '登录后可查看已购权益或体验沙盒结账。',
     shopLoginLive: '登录后即可购买礼包并永久保存已解锁权益。',
@@ -160,9 +160,15 @@ export function createAccount(toast) {
   language.add(new Option('简体中文', 'zh'));
   language.value = locale;
   language.onchange = () => setLocale(language.value);
+  const actionsRight = element('div', '', 'account-bar-right');
+  const shopBtn = element('button', `👑 ${copy.shopBtn}`, 'shop-btn');
+  shopBtn.type = 'button';
+  shopBtn.setAttribute('aria-haspopup', 'dialog');
   const open = element('button', copy.account);
+  open.type = 'button';
   open.setAttribute('aria-haspopup', 'dialog');
-  bar.append(language, open);
+  actionsRight.append(shopBtn, open);
+  bar.append(language, actionsRight);
   home.prepend(bar);
 
   const dialog = element('dialog');
@@ -558,9 +564,10 @@ export function createAccount(toast) {
       : !!profile?.allowed?.includes(toyId);
 
     const activeProducts = (shopState?.products || []).filter(p => p.active);
-    const showFullStore = !unlocked && Boolean(forceFullStore);
+    const showFullStore = Boolean(forceFullStore);
+    const effectiveUnlocked = !showFullStore && unlocked;
 
-    if (unlocked) {
+    if (effectiveUnlocked) {
       title.textContent = copy.unlockReadyTitle;
     } else if (showFullStore) {
       title.textContent = shopState?.mode === 'live' ? copy.shopLive : copy.shop;
@@ -571,7 +578,7 @@ export function createAccount(toast) {
     }
     content.replaceChildren();
 
-    if (unlocked) {
+    if (effectiveUnlocked) {
       const hero = element('div', '', 'unlock-hero');
       if (toyId === 'diy') {
         const icon = element('div', '', 'unlock-icon');
@@ -811,6 +818,37 @@ export function createAccount(toast) {
       }
     }
   }
+  async function openFullStoreDialog({ auto = false } = {}) {
+    if (busy || dialog.open) return;
+    if (auto) {
+      await refreshShop();
+      const activeProducts = (shopState?.products || []).filter(p => p.active);
+      if (!activeProducts.length) return;
+      const ultimate = activeProducts.find(isUltimateProduct);
+      if (ultimate?.owned) return;
+      if (dialog.open || document.body.classList.contains('playing')) return;
+      unlockContext = { toyId: null, enter: null, reason: 'store', forceFullStore: true };
+      title.textContent = shopState?.mode === 'live' ? copy.shopLive : copy.shop;
+      status.textContent = '';
+      dialog.showModal();
+      renderUnlock();
+      return;
+    }
+    unlockContext = { toyId: null, enter: null, reason: 'store', forceFullStore: true };
+    title.textContent = shopState?.mode === 'live' ? copy.shopLive : copy.shop;
+    dialog.showModal();
+    status.textContent = copy.loading;
+    content.replaceChildren();
+    try {
+      await Promise.all([refresh(), refreshShop()]);
+      if (dialog.open) renderUnlock();
+      status.textContent = '';
+    } catch {
+      status.textContent = copy.network;
+      content.replaceChildren(action(copy.retry, () => openFullStoreDialog()));
+    }
+  }
+  shopBtn.onclick = () => openFullStoreDialog();
   open.onclick = async () => {
     if (busy) return;
     unlockContext = null;
@@ -831,7 +869,10 @@ export function createAccount(toast) {
     copy = messages[locale] || messages.en;
     language.value = locale;
     language.setAttribute('aria-label', copy.language);
-    title.textContent = unlockContext ? copy.unlockTitle : copy.account;
+    title.textContent = unlockContext
+      ? (unlockContext.forceFullStore ? (shopState?.mode === 'live' ? copy.shopLive : copy.shop) : copy.unlockTitle)
+      : copy.account;
+    shopBtn.textContent = `👑 ${copy.shopBtn}`;
     open.textContent = profile?.username || copy.account;
     close.setAttribute('aria-label', copy.close);
     close.title = copy.close;
@@ -847,7 +888,9 @@ export function createAccount(toast) {
       history.replaceState(null, '', location.pathname + location.search);
       await syncSandboxOrders(true);
       open.click();
+      return;
     }
+    await openFullStoreDialog({ auto: true });
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && !busy && !dialog.open && !document.body.classList.contains('playing')) refreshHome();
