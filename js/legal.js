@@ -130,7 +130,7 @@ function renderTab(tab, cfg) {
     container.append(
       section('Overview', [
         `Crispy Squishy (${siteUrl}) is an interactive web-based 3D ASMR stress-relief game operated by ${operatorLabel}. Effective date: ${dateLabel}.`,
-        'We collect only the minimum data needed to run the game, sync optional play history across devices, and enforce toy access rules.',
+        'We use essential data to run the game, sync play history and manage access. Optional Google measurement is separate from these services.',
       ]),
       section('Information We Collect', null, [
         'Account credentials (optional): if you create an account, we store your chosen username and a salted scrypt password hash. We do not require your real name or email to play.',
@@ -138,6 +138,11 @@ function renderTab(tab, cfg) {
         'Gameplay activity: toy selection counts, timestamps, and active play duration summaries to maintain your play history and improve the game.',
         'Local browser storage: language preference, onboarding hint state, and optional cached thumbnails stored on your device.',
         'Server logs & rate limiting: standard HTTP request metadata (including IP address for short-lived abuse/rate limiting).',
+      ]),
+      section('Optional Google measurement', [
+        'With your permission, Google Analytics uses first-party cookies and processes browser and session identifiers, campaign sources, gameplay events, and checkout activity. Our server may send confirmed purchases and refunds with order IDs, product IDs, amounts and currency to Google. We do not send card details or account names to Analytics.',
+        'If you separately opt into ad measurement, Google Ads may use ad click identifiers and conversion data to measure advertising. Ad personalization is off. Google may process data outside your country.',
+        'We remember your choice in this browser for up to six months. You can change it below at any time. Withdrawal stops future measurement on this browser but does not erase reports already sent.',
       ]),
       section('Payments & Third-Party Services', [
         isLive
@@ -332,6 +337,12 @@ export function mountLegal(configOrPromise) {
       btn.setAttribute('aria-selected', tab === activeTab ? 'true' : 'false');
     }
     body.replaceChildren(renderTab(activeTab, cfg));
+    if (activeTab === 'privacy' && window.sqGA?.settings) {
+      const settings = el('button', 'Cookie settings', 'legal-close');
+      settings.type = 'button';
+      settings.onclick = () => { dialog.close(); window.sqGA.settings(); };
+      body.prepend(settings);
+    }
     body.scrollTop = 0;
   }
 

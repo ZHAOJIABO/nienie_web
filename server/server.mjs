@@ -1,4 +1,5 @@
 // 脆皮捏捏后端：同源 API + 白名单静态站点，零第三方依赖（Node 内置 http / crypto / node:sqlite）。
+import { createGa4 } from './ga4.mjs';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
@@ -202,7 +203,7 @@ function isCrossOrigin(req) {
   return false;
 }
 
-export function createApp({ root, dbPath, now = () => Date.now(), env = process.env, pancake: customPancake } = {}) {
+export function createApp({ root, dbPath, now = () => Date.now(), env = process.env, pancake: customPancake, ga4Transport } = {}) {
   const resolvedRoot = resolve(root);
   let realRoot = resolvedRoot;
   try {
@@ -213,6 +214,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
   store.initDefaultTrialToys(FREE_TRIAL_TOYS, now());
   initAnalytics(store);
   initShop(store, baseToys(), now());
+  store.ga4 = createGa4(store.db, env, now, ga4Transport);
   const pancake = customPancake || createPancake(env, { now });
   const adminTzOffsetMs = parseAdminTzOffsetMs(env);
   const geoLocale = createGeoLocale({
@@ -518,6 +520,13 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       const s = currentSession(req);
       const result = await createCheckoutOrder(store, s, body, pancake, now());
       if (result.error) return sendError(res, result.status, result.error);
+      if (result.payload?.upgraded) {
+        return sendJson(res, result.status, {
+          ...result.payload,
+          me: mePayload(s),
+          shop: getShopPayload(store, s, pancake),
+        });
+      }
       return sendJson(res, result.status, result.payload);
     }
 
@@ -619,12 +628,17 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       const s = currentSession(req);
       return sendJson(res, 200, getShopPayload(store, s, pancake));
     }
-    const postPaths = ['/api/register', '/api/login', '/api/logout', '/api/play', '/api/access', '/api/trial', '/api/activity', '/api/shop/checkout', '/api/shop/sync'];
+    const postPaths = ['/api/ga4/revoke', '/api/register', '/api/login', '/api/logout', '/api/play', '/api/access', '/api/trial', '/api/activity', '/api/shop/checkout', '/api/shop/sync'];
     if (postPaths.includes(pathname)) {
       if (req.method !== 'POST') return sendError(res, 405, 'method_not_allowed');
       if (isCrossOrigin(req)) return sendError(res, 403, 'cross_origin');
       const parsed = await readJsonBody(req);
       if (!parsed.ok) return sendError(res, parsed.status, parsed.code);
+      if (pathname === '/api/ga4/revoke') {
+        if (limited(req, 'ga4-revoke', 60)) return sendError(res, 429, 'rate_limit');
+        if (!store.ga4.revoke(parsed.value?.consent_id)) return sendError(res, 400, 'invalid_consent_id');
+        return sendJson(res, 200, { ok: true });
+      }
       if (pathname === '/api/login' || pathname === '/api/register') {
         if (limited(req,'auth',30) || inFlight >= 16) return sendError(res,429,'rate_limit');
         inFlight++;
@@ -703,6 +717,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     store,
     close() {
       try {
+        store.ga4.close();
         store.close();
       } catch {}
     },

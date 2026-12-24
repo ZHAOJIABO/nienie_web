@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en" data-locale="en">
 <head>
+<script defer src="js/ga4.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -342,6 +343,7 @@
 <script>
   window.addEventListener('error', e => {
     if (window.__loaded) return;
+    window.sqGA?.event('game_load_failed', {});
     const el = document.getElementById('err');
     el.style.display = 'flex';
     const I = window.NIE_I18N;
@@ -1200,6 +1202,7 @@ canvas.addEventListener('contextmenu', e => e.preventDefault());
 for (const b of document.querySelectorAll('#tools button')) b.onclick = () => {
   tool = b.dataset.tool; hintDone('tool');
   document.querySelectorAll('#tools button').forEach(x => x.classList.toggle('on', x === b));
+  if (tool === 'peel') window.sqGA?.event('use_peel', { toy_id: toyName });
   if (tool === 'peel' && TOYS[toyName].wax) showToast(t('toast.peelHint'));
 };
 for (const b of document.querySelectorAll('#feel button')) b.onclick = () => {
@@ -2571,7 +2574,7 @@ function updateCrackHud() {
   if (lbl) lbl.textContent = pct >= 96 ? t('crack.done') : t('crack.progress', { pct });
   if (bar) bar.style.width = pct + '%';
   if (playing && pct > 0 && typeof account !== 'undefined' && account) {
-    account.reportProgress(toyName, pct);
+    account.reportProgress(toyName, pct, true);
     updateResetButtonUi();
   }
   if (pct >= 96 && !PRO.allCrushedNotified && playing) {
@@ -4448,6 +4451,7 @@ updateTempUi();
 document.getElementById('btnTemp').onclick = () => {
   const next = PRO.tempMode === 'room' ? 'chilled' : PRO.tempMode === 'chilled' ? 'warm' : 'room';
   setTempMode(next, true);
+  if (next === 'chilled') window.sqGA?.event('use_chill', { toy_id: toyName });
 };
 
 const TRAY_ORDER = ['ceramic', 'wood', 'silicone'];
@@ -4499,7 +4503,14 @@ function applyDiyCam() {
     controls.update();
   }
 }
+let diyCustomized = false;
+function trackDiyCustomization() {
+  if (!diyCustomized) window.sqGA?.event('diy_customize', { toy_id: 'diy' });
+  diyCustomized = true;
+}
 function openDiyStudio() {
+  diyCustomized = false;
+  window.sqGA?.event('diy_start', { toy_id: 'diy' });
   syncDiyToyConfig();
   let restored = false;
   if (!playing) {
@@ -4567,6 +4578,7 @@ for (const grp of diyDrawer.querySelectorAll('[data-diy]')) {
   for (const b of grp.querySelectorAll('button[data-val]')) {
     b.onclick = () => {
       runDiyRebuild(() => {
+        trackDiyCustomization();
         PRO.diy[key] = key === 'waxLayers' ? Number(b.dataset.val) : b.dataset.val;
         saveDiyRecipe();
         syncDiyDrawerUi();
@@ -4578,6 +4590,7 @@ for (const grp of diyDrawer.querySelectorAll('[data-diy]')) {
   }
 }
 document.getElementById('diyClearSlider').oninput = e => {
+  trackDiyCustomization();
   PRO.diy.waxClear = Number(e.target.value) / 100;
   document.getElementById('diyClearVal').textContent = e.target.value + '%';
   saveDiyRecipe();
@@ -4590,6 +4603,7 @@ document.getElementById('diyDipBtn').onclick = () => {
     clearTrialSnapshot('diy');
     loadToy('diy');
     PRO.dipAnim = 1.0;
+    window.sqGA?.event('diy_dip', { toy_id: 'diy' });
     sfx.dip();
     showToast(t('diy.dipToast', { n: PRO.diy.waxLayers }));
   });
@@ -4601,6 +4615,7 @@ document.getElementById('diyChillPlay').onclick = () => {
     clearTrialSnapshot('diy');
     loadToy('diy');
     setTempMode('chilled', true);
+    window.sqGA?.event('diy_complete', { toy_id: 'diy' });
     closeDiyStudio();
   });
 };
@@ -4640,6 +4655,7 @@ window.addEventListener('nie:localechange', () => {
 makeThumbs();
 requestAnimationFrame(frame);
 window.__loaded = true;
+window.sqGA?.event('game_loaded', {});
 
 // Toy creation stays private to the authorized entry points.
 </script>

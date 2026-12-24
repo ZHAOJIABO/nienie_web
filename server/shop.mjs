@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS orders (
   request_id TEXT NOT NULL UNIQUE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   sku TEXT NOT NULL REFERENCES products(sku),
-  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
   currency TEXT NOT NULL DEFAULT 'USD',
   status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'refunded', 'failed')),
   provider TEXT NOT NULL,
@@ -118,6 +118,46 @@ CREATE TABLE IF NOT EXISTS webhook_events (
 export function initShop(store, catalog, now = Date.now()) {
   const db = store.db;
   db.exec(SHOP_SCHEMA);
+
+  // Migrate legacy orders table whose CHECK restricted amount_cents > 0 so $0 credit upgrades can be recorded.
+  const ordersSql = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'")
+    .get()?.sql || '';
+  if (ordersSql.includes('amount_cents > 0')) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(`
+        CREATE TABLE orders_new (
+          id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL UNIQUE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          sku TEXT NOT NULL REFERENCES products(sku),
+          amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+          currency TEXT NOT NULL DEFAULT 'USD',
+          status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'refunded', 'failed')),
+          provider TEXT NOT NULL,
+          checkout_id TEXT NOT NULL DEFAULT '',
+          checkout_url TEXT NOT NULL DEFAULT '',
+          provider_order_id TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          paid_at INTEGER,
+          refunded_at INTEGER
+        );
+        INSERT INTO orders_new SELECT * FROM orders;
+        DROP TABLE orders;
+        ALTER TABLE orders_new RENAME TO orders;
+        CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, created_at DESC);
+      `);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  }
 
   const allToys = [...catalog];
   const insert = db.prepare(`
@@ -223,10 +263,81 @@ function computeSeparateValueCents(toyIds, priceByToyId) {
   return total;
 }
 
-function formatProduct(row, ownedSet, priceByToyId = null) {
+function isUltimateRow(row) {
+  return Boolean(row && row.sku === 'ultimate');
+}
+
+export function computeUltimateUpgradeCreditCents(store, userId, ultimateRow) {
+  if (!userId || !ultimateRow) return 0;
+  const ultimateToys = new Set(parseToyIds(ultimateRow.toy_ids));
+  if (!ultimateToys.size) return 0;
+
+  const paidOrders = store.db
+    .prepare(
+      `SELECT o.id, o.sku, o.amount_cents, o.currency, p.toy_ids
+         FROM orders o JOIN products p ON p.sku = o.sku
+        WHERE o.user_id = ?
+          AND o.status = 'paid'
+          AND o.sku != ?
+          AND o.currency = ?
+          AND o.amount_cents > 0
+        ORDER BY o.paid_at ASC, o.created_at ASC, o.id ASC`
+    )
+    .all(userId, ultimateRow.sku, ultimateRow.currency || 'USD');
+
+  if (!paidOrders.length) return 0;
+
+  const activeEntitlementRows = store.db
+    .prepare(
+      `SELECT source_order_id, toy_id
+         FROM entitlements
+        WHERE user_id = ? AND revoked_at IS NULL`
+    )
+    .all(userId);
+  const activeByOrder = new Map();
+  for (const r of activeEntitlementRows) {
+    let set = activeByOrder.get(r.source_order_id);
+    if (!set) {
+      set = new Set();
+      activeByOrder.set(r.source_order_id, set);
+    }
+    set.add(r.toy_id);
+  }
+
+  // Deduplicate overlapping toys across paid orders so the same toy is never credited twice.
+  // Earlier orders credit their full paid amount for the eligible toys they grant; later overlapping
+  // orders only credit the pro-rata share of newly covered eligible toys.
+  const creditedToys = new Set();
+  let totalCredit = 0;
+  for (const o of paidOrders) {
+    const activeToys = activeByOrder.get(o.id);
+    if (!activeToys || activeToys.size === 0) continue;
+    const orderToys = parseToyIds(o.toy_ids).filter(id => activeToys.has(id) && ultimateToys.has(id));
+    if (!orderToys.length) continue;
+    const uniqueOrderToys = [...new Set(orderToys)];
+    const newlyCovered = uniqueOrderToys.filter(id => !creditedToys.has(id));
+    if (!newlyCovered.length) continue;
+    const paidCents = Number(o.amount_cents);
+    const creditCents =
+      newlyCovered.length === uniqueOrderToys.length
+        ? paidCents
+        : Math.round((paidCents * newlyCovered.length) / uniqueOrderToys.length);
+    totalCredit += creditCents;
+    for (const id of newlyCovered) creditedToys.add(id);
+  }
+
+  return Math.min(Number(ultimateRow.amount_cents), Math.max(0, totalCredit));
+}
+
+function formatProduct(row, ownedSet, priceByToyId = null, upgradeCreditCents = 0) {
   const toyIds = parseToyIds(row.toy_ids);
   const owned = ownedSet ? toyIds.length > 0 && toyIds.every(id => ownedSet.has(id)) : false;
-  const amountCents = Number(row.amount_cents);
+  const baseAmountCents = Number(row.amount_cents);
+  const appliedCreditCents =
+    !owned && isUltimateRow(row) && upgradeCreditCents > 0
+      ? Math.min(baseAmountCents, Math.max(0, Math.round(upgradeCreditCents)))
+      : 0;
+  const amountCents = Math.max(0, baseAmountCents - appliedCreditCents);
   const separateTotalCents =
     row.kind === 'bundle' && priceByToyId ? computeSeparateValueCents(toyIds, priceByToyId) : null;
   const hasRealSavings = separateTotalCents != null && separateTotalCents > amountCents;
@@ -238,6 +349,8 @@ function formatProduct(row, ownedSet, priceByToyId = null) {
     description: row.description,
     toyIds,
     amountCents,
+    baseAmountCents,
+    ...(appliedCreditCents > 0 ? { creditCents: appliedCreditCents } : {}),
     currency: row.currency,
     active: Boolean(row.active),
     owned,
@@ -276,6 +389,9 @@ export function getShopPayload(store, session, pancake) {
     }
   }
   const productRows = allRows.filter(r => Boolean(r.active));
+  const ultimateRow = allRows.find(isUltimateRow) || null;
+  const ultimateCreditCents =
+    userId && ultimateRow ? computeUltimateUpgradeCreditCents(store, userId, ultimateRow) : 0;
   const orderRows = userId
     ? store.db
         .prepare(
@@ -291,7 +407,9 @@ export function getShopPayload(store, session, pancake) {
     sandbox: Boolean(pancake.sandbox),
     mode: pancake.mode,
     checkoutEnabled: pancake.enabled,
-    products: productRows.map(r => formatProduct(r, ownedSet, priceByToyId)),
+    products: productRows.map(r =>
+      formatProduct(r, ownedSet, priceByToyId, isUltimateRow(r) ? ultimateCreditCents : 0)
+    ),
     orders: orderRows.map(formatOrder),
   };
 }
@@ -318,6 +436,8 @@ export async function createCheckoutOrder(store, session, body, pancake, now) {
         orderId: existing.id,
         checkoutUrl: existing.checkout_url,
         status: existing.status,
+        amountCents: Number(existing.amount_cents),
+        ...(existing.status === 'paid' && existing.provider === 'upgrade_credit' ? { upgraded: true } : {}),
         sandbox: existing.provider !== 'pancake_live',
       },
     };
@@ -334,14 +454,57 @@ export async function createCheckoutOrder(store, session, body, pancake, now) {
     return { status: 409, error: 'already_owned' };
   }
 
+  const baseAmountCents = Number(product.amount_cents);
+  const creditCents = isUltimateRow(product)
+    ? computeUltimateUpgradeCreditCents(store, session.userId, product)
+    : 0;
+  const finalAmountCents = Math.max(0, baseAmountCents - creditCents);
   const orderId = `ORD_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+
+  // If eligible previous purchases fully cover the Ultimate Collection price ($0 due), grant immediately without external checkout.
+  if (finalAmountCents === 0) {
+    const db = store.db;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        `INSERT INTO orders
+          (id, request_id, user_id, sku, amount_cents, currency, status, provider, checkout_id, checkout_url, created_at, paid_at)
+         VALUES (?, ?, ?, ?, 0, ?, 'paid', 'upgrade_credit', '', '', ?, ?)`
+      ).run(orderId, normReqId, session.userId, product.sku, product.currency, now, now);
+      const grant = db.prepare(
+        `INSERT INTO entitlements (user_id, toy_id, source_order_id, granted_at, revoked_at)
+         VALUES (?, ?, ?, ?, NULL)
+         ON CONFLICT(user_id, toy_id, source_order_id) DO UPDATE SET revoked_at = NULL`
+      );
+      for (const toyId of toyIds) {
+        grant.run(session.userId, toyId, orderId, now);
+      }
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    return {
+      status: 200,
+      payload: {
+        orderId,
+        checkoutUrl: '',
+        status: 'paid',
+        upgraded: true,
+        amountCents: 0,
+        creditCents,
+        sandbox: Boolean(pancake.sandbox),
+      },
+    };
+  }
+
   let checkout;
   try {
     checkout = await pancake.createCheckout({
       orderId,
       sku: product.sku,
-      name: product.name,
-      amountCents: Number(product.amount_cents),
+      name: creditCents > 0 ? `${product.name} (Upgrade)` : product.name,
+      amountCents: finalAmountCents,
       currency: product.currency,
       buyerIdentity: `user:${session.userId}`,
       pancakeProductId: product.pancake_product_id || undefined,
@@ -362,7 +525,7 @@ export async function createCheckoutOrder(store, session, body, pancake, now) {
       normReqId,
       session.userId,
       product.sku,
-      Number(product.amount_cents),
+      finalAmountCents,
       product.currency,
       checkout.provider || pancake.mode,
       checkout.checkoutId || '',
@@ -370,12 +533,16 @@ export async function createCheckoutOrder(store, session, body, pancake, now) {
       now
     );
 
+  try { store.ga4?.remember(orderId, body.ga4); }
+  catch { console.warn('GA4 attribution unavailable'); }
   return {
     status: 200,
     payload: {
       orderId,
       checkoutUrl: checkout.checkoutUrl,
       status: 'pending',
+      amountCents: finalAmountCents,
+      ...(creditCents > 0 ? { creditCents } : {}),
       sandbox: Boolean(pancake.sandbox),
     },
   };
@@ -415,6 +582,10 @@ export async function handleShopWebhook(store, headers, rawBody, pancake, now) {
       return { status: 404, error: 'order_not_found' };
     }
 
+    if (event.provider !== order.provider) {
+      db.exec('ROLLBACK');
+      return { status: 400, error: 'provider_mismatch' };
+    }
     if (event.currency !== order.currency) {
       db.exec('ROLLBACK');
       return { status: 400, error: 'currency_mismatch' };
@@ -446,6 +617,12 @@ export async function handleShopWebhook(store, headers, rawBody, pancake, now) {
       }
     } else if (event.status === 'refunded') {
       if (order.status === 'paid') {
+        if (store.ga4 && Number.isSafeInteger(event.amountCents) && event.amountCents > 0) {
+          try {
+            db.prepare('UPDATE ga4_queue SET refund_cents=? WHERE order_id=?')
+              .run(Math.min(expectedCents, event.amountCents), order.id);
+          } catch { console.warn('GA4 refund amount unavailable'); }
+        }
         db.prepare(`UPDATE orders SET status = 'refunded', refunded_at = ? WHERE id = ?`).run(now, order.id);
         db.prepare(
           `UPDATE entitlements SET revoked_at = ? WHERE source_order_id = ? AND revoked_at IS NULL`

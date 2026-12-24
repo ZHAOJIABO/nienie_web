@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "sh server/run-node.sh --test server/test/*.test.mjs tests/locales.test.mjs",
+    "test": "sh server/run-node.sh --test server/test/*.test.mjs tests/locales.test.mjs tests/ga4-browser.test.mjs",
     "backend": "sh server/run-node.sh server/server.mjs",
     "admin": "sh server/run-node.sh server/admin-cli.mjs",
     "backend:cli": "sh server/run-node.sh server/cli.mjs",

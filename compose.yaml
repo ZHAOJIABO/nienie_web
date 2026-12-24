@@ -16,6 +16,8 @@ services:
       PORT: '8787'
       SQUISHY_DB: /data/app.db
       TRUST_PROXY: '1'
+      GA4_MEASUREMENT_ID: ${GA4_MEASUREMENT_ID:-G-DBH08EMN3B}
+      GA4_API_SECRET: ${GA4_API_SECRET:-}
     volumes:
       - sqlite:/data
     networks: [backend]

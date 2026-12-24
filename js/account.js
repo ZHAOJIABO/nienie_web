@@ -42,6 +42,12 @@ const messages = {
     unlockSeparateTotal: 'Total if bought separately',
     unlockSavePct: 'SAVE {pct}%',
     unlockEverythingCta: 'Unlock Everything',
+    upgradeBannerTitle: 'Start with one. Upgrade anytime.',
+    upgradeBannerDesc: 'Your previous purchases count toward the Ultimate Collection.',
+    upgradeCreditBadge: 'Includes -{credit} credit from your previous purchases',
+    upgradeFreeCta: 'Upgrade for Free ($0.00)',
+    upgradeSuccessToast: 'Upgraded to Ultimate Collection! Everything is now unlocked.',
+    upgradeMeta: 'Upgrade · -{credit} credited',
     historyMore: 'Show {n} more plays',
     thumbsMore: '+{n} more',
     thumbsCollapse: 'Hide',
@@ -93,6 +99,12 @@ const messages = {
     unlockSeparateTotal: '分别购买合计',
     unlockSavePct: '立省 {pct}%',
     unlockEverythingCta: '解锁全部',
+    upgradeBannerTitle: '先买一只试试，随时补差价升级。',
+    upgradeBannerDesc: '你之前已购买的内容金额会自动抵扣「终极全套合集」价格。',
+    upgradeCreditBadge: '已自动抵扣历史购买金额 -{credit}',
+    upgradeFreeCta: '免费升级至终极全套（$0.00）',
+    upgradeSuccessToast: '已免费升级至终极全套合集！全部内容已解锁。',
+    upgradeMeta: '补差升级 · 已抵扣 -{credit}',
     historyMore: '展开其余 {n} 条记录',
     thumbsMore: '展开其余 +{n} 款',
     thumbsCollapse: '收起',
@@ -336,8 +348,13 @@ export function createAccount(toast) {
       if (!silent) status.textContent = copy.network;
     }
   }
+  function gaItem(p, cents = p.amountCents) {
+    return { item_id: p.sku, item_name: p.name, item_category: p.kind, price: cents / 100, quantity: 1 };
+  }
   async function startSandboxCheckout(sku) {
     if (busy) return;
+    const product = shopState?.products?.find(p => p.sku === sku);
+    if (product) window.sqGA?.event('select_item', { items: [gaItem(product)] });
     if (!profile?.username) {
       authForm('login');
       return;
@@ -345,9 +362,29 @@ export function createAccount(toast) {
     busy = true;
     status.textContent = copy.loading;
     try {
-      const res = await api('shop/checkout', { sku, requestId: playUUID() });
+      let ga4;
+      try { ga4 = await window.sqGA?.checkout(); } catch { /* Analytics is optional. */ }
+      const res = await api('shop/checkout', { sku, requestId: playUUID(), ga4 });
       status.textContent = '';
+      if (res.upgraded) {
+        if (res.me) update(res.me);
+        else await refresh();
+        if (res.shop) shopState = res.shop;
+        else await refreshShop();
+        toast(copy.upgradeSuccessToast);
+        if (dialog.open) {
+          if (unlockContext) renderUnlock();
+          else overview();
+        }
+        return;
+      }
       if (res.checkoutUrl && /^https?:\/\//i.test(res.checkoutUrl)) {
+        if (res.sandbox === false && res.amountCents > 0) {
+          window.sqGA?.event('begin_checkout', {
+            currency: product?.currency || 'USD', value: res.amountCents / 100,
+            items: [gaItem(product || { sku }, res.amountCents)],
+          });
+        }
         window.location.href = res.checkoutUrl;
         return;
       }
@@ -376,6 +413,9 @@ export function createAccount(toast) {
     status.textContent = copy.loading;
     try {
       update(await api(path, data));
+      if (path === 'register' || path === 'login') {
+        window.sqGA?.event(path === 'register' ? 'sign_up' : 'login', { method: 'password' });
+      }
       await refreshShop();
       status.textContent = '';
       if (dialog.open) {
@@ -438,6 +478,14 @@ export function createAccount(toast) {
     }
     return chosen.slice(0, 3);
   }
+  function renderUpgradeBanner() {
+    const box = element('div', '', 'upgrade-guarantee');
+    box.append(
+      element('strong', copy.upgradeBannerTitle, 'upgrade-guarantee-title'),
+      element('small', copy.upgradeBannerDesc, 'upgrade-guarantee-desc'),
+    );
+    return box;
+  }
   function renderOptionRow(p, tier, currentToyId) {
     const card = element('div', '', `paywall-option-card${tier === 'ultimate' ? ' ultimate' : ''}`);
     const row = element('button', '', `paywall-option${tier === 'ultimate' ? ' ultimate' : ''}`);
@@ -460,9 +508,22 @@ export function createAccount(toast) {
       titleEl.textContent = `${emoji} ${productDisplayName(p)} · ${meta}`;
     }
     left.append(titleEl);
-    const priceEl = element('span', p.owned ? copy.shopOwned : formatUsd(p.amountCents), 'paywall-option-price');
-    row.append(left, priceEl);
-    if (p.owned || !shopState?.checkoutEnabled) {
+    if (!p.owned && p.creditCents > 0) {
+      left.append(
+        element(
+          'span',
+          copy.upgradeMeta.replace('{credit}', formatUsd(p.creditCents)),
+          'paywall-option-credit',
+        ),
+      );
+    }
+    const priceWrap = element('span', '', 'paywall-option-price-wrap');
+    if (!p.owned && p.creditCents > 0 && p.baseAmountCents > p.amountCents) {
+      priceWrap.append(element('s', formatUsd(p.baseAmountCents), 'paywall-option-strike'));
+    }
+    priceWrap.append(element('span', p.owned ? copy.shopOwned : formatUsd(p.amountCents), 'paywall-option-price'));
+    row.append(left, priceWrap);
+    if (p.owned || (!shopState?.checkoutEnabled && p.amountCents > 0)) {
       row.disabled = true;
     } else {
       row.onclick = () => startSandboxCheckout(p.sku);
@@ -493,7 +554,32 @@ export function createAccount(toast) {
     }
 
     const priceWrap = element('div', '', 'ultimate-pricing');
-    if (p.separateTotalCents && p.separateTotalCents > p.amountCents) {
+    const hasCredit = !p.owned && p.creditCents > 0 && p.baseAmountCents > p.amountCents;
+    if (hasCredit) {
+      const line = element('div', '', 'ultimate-price-line');
+      line.append(
+        element('s', formatUsd(p.baseAmountCents), 'ultimate-separate'),
+        element('span', '→', 'ultimate-arrow'),
+        element('strong', formatUsd(p.amountCents), 'ultimate-now'),
+      );
+      priceWrap.append(line);
+      priceWrap.append(
+        element(
+          'div',
+          copy.upgradeCreditBadge.replace('{credit}', formatUsd(p.creditCents)),
+          'ultimate-credit-note',
+        ),
+      );
+      if (p.separateTotalCents && p.separateTotalCents > p.amountCents) {
+        priceWrap.append(
+          element(
+            'div',
+            `${copy.unlockSeparateTotal}: ${formatUsd(p.separateTotalCents)}`,
+            'ultimate-separate-note',
+          ),
+        );
+      }
+    } else if (p.separateTotalCents && p.separateTotalCents > p.amountCents) {
       const line = element('div', '', 'ultimate-price-line');
       line.append(
         element('s', formatUsd(p.separateTotalCents), 'ultimate-separate'),
@@ -519,8 +605,9 @@ export function createAccount(toast) {
     if (p.owned) {
       card.append(element('div', copy.shopOwned, 'ultimate-owned'));
     } else {
-      const cta = action(copy.unlockEverythingCta, () => startSandboxCheckout(p.sku), 'primary ultimate-cta');
-      if (!shopState?.checkoutEnabled) cta.disabled = true;
+      const ctaText = p.amountCents === 0 ? copy.upgradeFreeCta : copy.unlockEverythingCta;
+      const cta = action(ctaText, () => startSandboxCheckout(p.sku), 'primary ultimate-cta');
+      if (!shopState?.checkoutEnabled && p.amountCents > 0) cta.disabled = true;
       card.append(cta);
     }
     return card;
@@ -609,11 +696,24 @@ export function createAccount(toast) {
       return;
     }
 
+    if (!unlockContext.tracked) {
+      unlockContext.tracked = true;
+      const products = showFullStore ? activeProducts : selectContextualOffers(activeProducts, toyId).map(o => o.product);
+      const params = { toy_id: toyId || 'store', reason, item_list_name: showFullStore ? 'store' : 'offers' };
+      window.sqGA?.event('paywall_view', params);
+      const single = !showFullStore && products.find(p => p.kind === 'single');
+      if (single) window.sqGA?.event('view_item', { currency: single.currency || 'USD', value: single.amountCents / 100, items: [gaItem(single)] });
+      window.sqGA?.event('view_item_list', { ...params, items: products.map(p => gaItem(p)) });
+      if (isResetGate) window.sqGA?.event('trial_reset_blocked', params);
+      if (toyId === 'diy' && isResetGate) window.sqGA?.event('diy_limit_reached', params);
+    }
+
     // Scenario 3: All free trials exhausted (or full store requested) — show ONLY the Full Store featuring Ultimate hero card
     if (showFullStore) {
       const ultimate = activeProducts.find(isUltimateProduct) || null;
       if (ultimate) {
         content.append(renderUltimateHeroCard(ultimate, null));
+        if (!ultimate.owned) content.append(renderUpgradeBanner());
       }
       const others = activeProducts.filter(p => !ultimate || p.sku !== ultimate.sku);
       const bundles = others.filter(p => p.kind === 'bundle');
@@ -672,6 +772,11 @@ export function createAccount(toast) {
       list.append(renderOptionRow(product, tier, toyId));
     }
     content.append(list);
+
+    const ultimateActive = activeProducts.find(isUltimateProduct);
+    if (ultimateActive && !ultimateActive.owned) {
+      content.append(renderUpgradeBanner());
+    }
 
     if (hasOtherFreeOptions(toyId)) {
       const foot = element('div', '', 'paywall-footer');
@@ -788,6 +893,7 @@ export function createAccount(toast) {
         const ultimate = activeProducts.find(isUltimateProduct) || null;
         if (ultimate) {
           content.append(renderUltimateHeroCard(ultimate));
+          if (!ultimate.owned) content.append(renderUpgradeBanner());
         }
         const otherProducts = activeProducts.filter(p => !ultimate || p.sku !== ultimate.sku);
         const bundles = otherProducts.filter(p => p.kind === 'bundle');
@@ -931,6 +1037,11 @@ export function createAccount(toast) {
     }
     const durationMs = Math.min(4 * 3600 * 1000, Math.round(play.activeMs));
     if (durationMs < 1000 || durationMs <= (play.reportedMs || 0)) return;
+    for (const seconds of [60, 180]) {
+      if (durationMs >= seconds * 1000 && play.reportedMs < seconds * 1000) {
+        window.sqGA?.event(`play_${seconds}s`, { toy_id: play.toyId });
+      }
+    }
     play.reportedMs = durationMs;
     const body = { toyId: play.toyId, playId: play.playId, durationMs };
     api('activity', body).catch(() => {});
@@ -948,9 +1059,11 @@ export function createAccount(toast) {
       trialConsumedSent: false,
     };
   }
+  let lastToy;
   async function start(toyId, enter, opts = {}) {
     if (pending || busy || dialog.open) return;
     const isReset = opts?.action === 'reset';
+    if (!isReset) window.sqGA?.event('select_squishy', { toy_id: toyId });
     if (profile && !profile.allowed.includes(toyId)) {
       openUnlockDialog(toyId, enter, 'locked');
       return;
@@ -988,20 +1101,36 @@ export function createAccount(toast) {
     if (dialog.open || request !== generation) return;
     reset(toyId);
     enter();
+    const params = { toy_id: toyId };
+    if (isReset) window.sqGA?.event('reset_squishy', params);
+    else if (lastToy && lastToy !== toyId) window.sqGA?.event('switch_squishy', params);
+    lastToy = toyId;
+    if (isTrialOnly(toyId) && canResetToy(toyId)) window.sqGA?.event('trial_start', params);
   }
   function requestReset(toyId, onReset) {
     return start(toyId, onReset, { action: 'reset' });
   }
-  function reportProgress(toyId, pct) {
+  function reportProgress(toyId, pct, wax = false) {
     if (!current || current.toyId !== toyId) return;
     const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
     if (clamped <= 0) return;
+    if (current.startedAt && wax && !current.cracked) {
+      current.cracked = true;
+      window.sqGA?.event('first_crack', { toy_id: toyId });
+    }
+    if (current.startedAt && clamped >= 96 && !current.completed) {
+      current.completed = true;
+      window.sqGA?.event('squishy_completed', { toy_id: toyId });
+      if (isTrialOnly(toyId)) window.sqGA?.event('trial_completed', { toy_id: toyId });
+    }
     const info = getTrialInfo(toyId);
     if (!info) return;
     const threshold = trialThreshold();
     const hitThreshold = clamped >= threshold;
     if (hitThreshold && !info.consumed) {
       applyLocalTrialState(toyId, clamped, true);
+      window.sqGA?.event('trial_consumed', { toy_id: toyId });
+      if (Object.values(profile.trials).every(t => t.consumed)) window.sqGA?.event('trial_exhausted', { toy_id: toyId });
     } else if (clamped > (info.maxPct || 0)) {
       applyLocalTrialState(toyId, clamped, false);
     }
@@ -1025,6 +1154,8 @@ export function createAccount(toast) {
     const play = current;
     if (!play.startedAt) {
       play.startedAt = Date.now();
+      window.sqGA?.event('first_squeeze', { toy_id: toyId });
+      if (toyId === 'diy') window.sqGA?.event('diy_play', { toy_id: toyId });
       play.visibleSince = document.hidden ? 0 : Date.now();
     }
     if (play.recorded) return;

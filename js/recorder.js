@@ -97,7 +97,10 @@ export function createRecorder({ canvas, getAudioStream, onStateChange }) {
       chunks = [];
       for (const t of videoStream.getTracks()) t.stop();
       if (blob.size > 0) {
+        window.sqGA?.event('record_complete', {});
         const res = await saveBlob(blob, finalMime);
+        if (res.shared) window.sqGA?.event('share', { method: 'native', content_type: 'video' });
+        else if (!res.cancelled) window.sqGA?.event('video_download', {});
         onStateChange?.({ active: false, elapsed: '00:00', saving: false, saved: res });
       } else {
         onStateChange?.({ active: false, elapsed: '00:00', saving: false });
@@ -105,6 +108,7 @@ export function createRecorder({ canvas, getAudioStream, onStateChange }) {
     };
 
     recorder.start(250);
+    window.sqGA?.event('record_start', {});
     active = true;
     startMs = Date.now();
     onStateChange?.({ active: true, elapsed: '00:00' });
