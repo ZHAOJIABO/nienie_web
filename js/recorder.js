@@ -35,7 +35,7 @@ export function createRecorder({ canvas, getAudioStream, onStateChange }) {
 
   async function saveBlob(blob, mime) {
     const ext = mime.includes('mp4') ? 'mp4' : 'webm';
-    const filename = `crispy-squishy-asmr-${Date.now()}.${ext}`;
+    const filename = `crunchy-squishy-asmr-${Date.now()}.${ext}`;
     const file = new File([blob], filename, { type: blob.type || mime || 'video/mp4' });
 
     // iOS / iPadOS 优先呼出系统分享面板（可直接存到相册）

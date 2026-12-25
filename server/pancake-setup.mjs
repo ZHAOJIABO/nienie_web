@@ -138,7 +138,7 @@ async function cmdSyncProducts(client, storeId, flags) {
         if (updateExisting) {
           await client.onetimeProducts.update({
             id: row.pancake_product_id,
-            name: `Crispy Squishy — ${row.name}`,
+            name: `Crunchy Squishy — ${row.name}`,
             description: row.description || `Permanent unlock for ${row.name}.`,
             prices: {
               [row.currency || 'USD']: {
@@ -166,7 +166,7 @@ async function cmdSyncProducts(client, storeId, flags) {
       const { product } = await client.onetimeProducts.create(
         {
           storeId,
-          name: `Crispy Squishy — ${row.name}`,
+          name: `Crunchy Squishy — ${row.name}`,
           description: row.description || `Permanent unlock for ${row.name}.`,
           prices: {
             [row.currency || 'USD']: {

@@ -15,7 +15,7 @@ const PRICING_PLANS = [
     name: 'Free Trial',
     price: '$0',
     cycle: 'Free · No card required',
-    desc: 'One full free play each on 3 featured crispy squishies (Sweet Potato, Pineapple Bun, White Peach) plus 1 full DIY Wax-Dip Studio creation — including unlimited pressing, peeling, chilling, ASMR audio & video recording. Unlock permanently to reset and replay anytime.',
+    desc: 'One full free play each on 3 featured crunchy squishies (Sweet Potato, Pineapple Bun, White Peach) plus 1 full DIY Wax-Dip Studio creation — including unlimited pressing, peeling, chilling, ASMR audio & video recording. Unlock permanently to reset and replay anytime.',
   },
   {
     name: 'Single Squishy Unlock',
@@ -111,12 +111,12 @@ function renderTab(tab, cfg) {
     }
     container.append(
       section('Plans & Pricing', [
-        'Crispy Squishy offers free browser play alongside optional one-time digital unlocks. Every paid pack is a single one-time purchase bound permanently to your account — there are no recurring subscriptions, no auto-renewals, and no randomized loot boxes.',
+        'Crunchy Squishy offers free browser play alongside optional one-time digital unlocks. Every paid pack is a single one-time purchase bound permanently to your account — there are no recurring subscriptions, no auto-renewals, and no randomized loot boxes.',
       ]),
       grid,
       section('Billing, Taxes & Delivery', null, [
         'Billing model: 100% one-time digital purchases (USD). Applicable sales tax / VAT is calculated and shown transparently at checkout by our Merchant of Record (Waffo Pancake).',
-        'Instant delivery: Purchased packs unlock immediately on your Crispy Squishy account as soon as payment completes.',
+        'Instant delivery: Purchased packs unlock immediately on your Crunchy Squishy account as soon as payment completes.',
         isLive
           ? 'Checkout status: Live one-time checkout is active via Waffo Pancake (Merchant of Record).'
           : 'Current launch status: All playable squishies are currently open for free preview while live checkout is being configured; no real charges are processed until live billing is enabled.',
@@ -129,7 +129,7 @@ function renderTab(tab, cfg) {
   if (tab === 'privacy') {
     container.append(
       section('Overview', [
-        `Crispy Squishy (${siteUrl}) is an interactive web-based 3D ASMR stress-relief game operated by ${operatorLabel}. Effective date: ${dateLabel}.`,
+        `Crunchy Squishy (${siteUrl}) is an interactive web-based 3D ASMR stress-relief game operated by ${operatorLabel}. Effective date: ${dateLabel}.`,
         'We use essential data to run the game, sync play history and manage access. Optional Google measurement is separate from these services.',
       ]),
       section('Information We Collect', null, [
@@ -165,7 +165,7 @@ function renderTab(tab, cfg) {
   if (tab === 'terms') {
     container.append(
       section('Service Description', [
-        `Crispy Squishy is a browser-based 3D ASMR relaxation game provided by ${operatorLabel}. Effective date: ${dateLabel}.`,
+        `Crunchy Squishy is a browser-based 3D ASMR relaxation game provided by ${operatorLabel}. Effective date: ${dateLabel}.`,
         'The game lets users squeeze virtual squishy toys, crack simulated wax shells, switch textures and temperatures, and customize virtual toys in the DIY Studio.',
       ]),
       section('Accounts & Acceptable Use', null, [
@@ -194,7 +194,7 @@ function renderTab(tab, cfg) {
         ? []
         : [
             section('Current Billing Status', [
-              `Effective date: ${dateLabel}. Live paid checkout is currently disabled on Crispy Squishy. No real money charges are processed on this site right now.`,
+              `Effective date: ${dateLabel}. Live paid checkout is currently disabled on Crunchy Squishy. No real money charges are processed on this site right now.`,
             ]),
           ]),
       section('Refund Policy for One-Time Digital Purchases', [
@@ -202,13 +202,13 @@ function renderTab(tab, cfg) {
           ? `Effective date: ${dateLabel}. Optional one-time digital unlocks are processed by our Merchant of Record (Waffo Pancake):`
           : 'Once optional one-time digital unlocks are enabled via our Merchant of Record (Waffo Pancake):',
       ], [
-        'All purchases are one-time digital entitlements bound to your Crispy Squishy account (no automatic recurring subscriptions).',
+        'All purchases are one-time digital entitlements bound to your Crunchy Squishy account (no automatic recurring subscriptions).',
         'Duplicate charges, accidental purchases, or technical issues where an unlocked item fails to activate on your account are eligible for a full refund.',
         'For general refund requests on digital goods, please contact support within 14 days of purchase with your order ID and username. Approved refunds will revoke the corresponding digital unlock from the account.',
         'Where required by local consumer protection law (such as EU/UK statutory rights) or Merchant of Record buyer protection policies, those rules apply in full.',
       ]),
       section('How to Request a Refund', [
-        `Send your order ID, purchase date, and Crispy Squishy username to ${emailLabel}. You may also use the Merchant of Record receipt/consumer portal link included in your payment confirmation email.`,
+        `Send your order ID, purchase date, and Crunchy Squishy username to ${emailLabel}. You may also use the Merchant of Record receipt/consumer portal link included in your payment confirmation email.`,
       ])
     );
     return container;
@@ -217,7 +217,7 @@ function renderTab(tab, cfg) {
   // contact tab
   const dl = el('dl', null, 'legal-kv');
   const rows = [
-    ['Product', 'Crispy Squishy (3D ASMR Web Game)'],
+    ['Product', 'Crunchy Squishy (3D ASMR Web Game)'],
     ['Website', siteUrl],
     ['Operator', operatorLabel],
     ['Support Email', emailLabel],
@@ -323,7 +323,7 @@ export function mountLegal(configOrPromise) {
 
   function updateMeta() {
     meta.replaceChildren();
-    const op = cfg.operator ? `Operated by ${cfg.operator}` : 'Crispy Squishy';
+    const op = cfg.operator ? `Operated by ${cfg.operator}` : 'Crunchy Squishy';
     const mail = cfg.supportEmail ? ` · Support: ${cfg.supportEmail}` : '';
     meta.append(document.createTextNode(`${op}${mail}`));
     if (!cfg.operator || !cfg.supportEmail) {
