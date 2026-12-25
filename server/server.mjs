@@ -520,13 +520,6 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       const s = currentSession(req);
       const result = await createCheckoutOrder(store, s, body, pancake, now());
       if (result.error) return sendError(res, result.status, result.error);
-      if (result.payload?.upgraded) {
-        return sendJson(res, result.status, {
-          ...result.payload,
-          me: mePayload(s),
-          shop: getShopPayload(store, s, pancake),
-        });
-      }
       return sendJson(res, result.status, result.payload);
     }
 

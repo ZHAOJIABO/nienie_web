@@ -42,12 +42,6 @@ const messages = {
     unlockSeparateTotal: 'Total if bought separately',
     unlockSavePct: 'SAVE {pct}%',
     unlockEverythingCta: 'Unlock Everything',
-    upgradeBannerTitle: 'Start with one. Upgrade anytime.',
-    upgradeBannerDesc: 'Your previous purchases count toward the Ultimate Collection.',
-    upgradeCreditBadge: 'Includes -{credit} credit from your previous purchases',
-    upgradeFreeCta: 'Upgrade for Free ($0.00)',
-    upgradeSuccessToast: 'Upgraded to Ultimate Collection! Everything is now unlocked.',
-    upgradeMeta: 'Upgrade · -{credit} credited',
     historyMore: 'Show {n} more plays',
     thumbsMore: '+{n} more',
     thumbsCollapse: 'Hide',
@@ -99,12 +93,6 @@ const messages = {
     unlockSeparateTotal: '分别购买合计',
     unlockSavePct: '立省 {pct}%',
     unlockEverythingCta: '解锁全部',
-    upgradeBannerTitle: '先买一只试试，随时补差价升级。',
-    upgradeBannerDesc: '你之前已购买的内容金额会自动抵扣「终极全套合集」价格。',
-    upgradeCreditBadge: '已自动抵扣历史购买金额 -{credit}',
-    upgradeFreeCta: '免费升级至终极全套（$0.00）',
-    upgradeSuccessToast: '已免费升级至终极全套合集！全部内容已解锁。',
-    upgradeMeta: '补差升级 · 已抵扣 -{credit}',
     historyMore: '展开其余 {n} 条记录',
     thumbsMore: '展开其余 +{n} 款',
     thumbsCollapse: '收起',
@@ -366,18 +354,6 @@ export function createAccount(toast) {
       try { ga4 = await window.sqGA?.checkout(); } catch { /* Analytics is optional. */ }
       const res = await api('shop/checkout', { sku, requestId: playUUID(), ga4 });
       status.textContent = '';
-      if (res.upgraded) {
-        if (res.me) update(res.me);
-        else await refresh();
-        if (res.shop) shopState = res.shop;
-        else await refreshShop();
-        toast(copy.upgradeSuccessToast);
-        if (dialog.open) {
-          if (unlockContext) renderUnlock();
-          else overview();
-        }
-        return;
-      }
       if (res.checkoutUrl && /^https?:\/\//i.test(res.checkoutUrl)) {
         if (res.sandbox === false && res.amountCents > 0) {
           window.sqGA?.event('begin_checkout', {
@@ -478,14 +454,6 @@ export function createAccount(toast) {
     }
     return chosen.slice(0, 3);
   }
-  function renderUpgradeBanner() {
-    const box = element('div', '', 'upgrade-guarantee');
-    box.append(
-      element('strong', copy.upgradeBannerTitle, 'upgrade-guarantee-title'),
-      element('small', copy.upgradeBannerDesc, 'upgrade-guarantee-desc'),
-    );
-    return box;
-  }
   function renderOptionRow(p, tier, currentToyId) {
     const card = element('div', '', `paywall-option-card${tier === 'ultimate' ? ' ultimate' : ''}`);
     const row = element('button', '', `paywall-option${tier === 'ultimate' ? ' ultimate' : ''}`);
@@ -508,22 +476,9 @@ export function createAccount(toast) {
       titleEl.textContent = `${emoji} ${productDisplayName(p)} · ${meta}`;
     }
     left.append(titleEl);
-    if (!p.owned && p.creditCents > 0) {
-      left.append(
-        element(
-          'span',
-          copy.upgradeMeta.replace('{credit}', formatUsd(p.creditCents)),
-          'paywall-option-credit',
-        ),
-      );
-    }
-    const priceWrap = element('span', '', 'paywall-option-price-wrap');
-    if (!p.owned && p.creditCents > 0 && p.baseAmountCents > p.amountCents) {
-      priceWrap.append(element('s', formatUsd(p.baseAmountCents), 'paywall-option-strike'));
-    }
-    priceWrap.append(element('span', p.owned ? copy.shopOwned : formatUsd(p.amountCents), 'paywall-option-price'));
-    row.append(left, priceWrap);
-    if (p.owned || (!shopState?.checkoutEnabled && p.amountCents > 0)) {
+    const priceEl = element('span', p.owned ? copy.shopOwned : formatUsd(p.amountCents), 'paywall-option-price');
+    row.append(left, priceEl);
+    if (p.owned || !shopState?.checkoutEnabled) {
       row.disabled = true;
     } else {
       row.onclick = () => startSandboxCheckout(p.sku);
@@ -554,32 +509,7 @@ export function createAccount(toast) {
     }
 
     const priceWrap = element('div', '', 'ultimate-pricing');
-    const hasCredit = !p.owned && p.creditCents > 0 && p.baseAmountCents > p.amountCents;
-    if (hasCredit) {
-      const line = element('div', '', 'ultimate-price-line');
-      line.append(
-        element('s', formatUsd(p.baseAmountCents), 'ultimate-separate'),
-        element('span', '→', 'ultimate-arrow'),
-        element('strong', formatUsd(p.amountCents), 'ultimate-now'),
-      );
-      priceWrap.append(line);
-      priceWrap.append(
-        element(
-          'div',
-          copy.upgradeCreditBadge.replace('{credit}', formatUsd(p.creditCents)),
-          'ultimate-credit-note',
-        ),
-      );
-      if (p.separateTotalCents && p.separateTotalCents > p.amountCents) {
-        priceWrap.append(
-          element(
-            'div',
-            `${copy.unlockSeparateTotal}: ${formatUsd(p.separateTotalCents)}`,
-            'ultimate-separate-note',
-          ),
-        );
-      }
-    } else if (p.separateTotalCents && p.separateTotalCents > p.amountCents) {
+    if (p.separateTotalCents && p.separateTotalCents > p.amountCents) {
       const line = element('div', '', 'ultimate-price-line');
       line.append(
         element('s', formatUsd(p.separateTotalCents), 'ultimate-separate'),
@@ -605,9 +535,8 @@ export function createAccount(toast) {
     if (p.owned) {
       card.append(element('div', copy.shopOwned, 'ultimate-owned'));
     } else {
-      const ctaText = p.amountCents === 0 ? copy.upgradeFreeCta : copy.unlockEverythingCta;
-      const cta = action(ctaText, () => startSandboxCheckout(p.sku), 'primary ultimate-cta');
-      if (!shopState?.checkoutEnabled && p.amountCents > 0) cta.disabled = true;
+      const cta = action(copy.unlockEverythingCta, () => startSandboxCheckout(p.sku), 'primary ultimate-cta');
+      if (!shopState?.checkoutEnabled) cta.disabled = true;
       card.append(cta);
     }
     return card;
@@ -713,7 +642,6 @@ export function createAccount(toast) {
       const ultimate = activeProducts.find(isUltimateProduct) || null;
       if (ultimate) {
         content.append(renderUltimateHeroCard(ultimate, null));
-        if (!ultimate.owned) content.append(renderUpgradeBanner());
       }
       const others = activeProducts.filter(p => !ultimate || p.sku !== ultimate.sku);
       const bundles = others.filter(p => p.kind === 'bundle');
@@ -772,11 +700,6 @@ export function createAccount(toast) {
       list.append(renderOptionRow(product, tier, toyId));
     }
     content.append(list);
-
-    const ultimateActive = activeProducts.find(isUltimateProduct);
-    if (ultimateActive && !ultimateActive.owned) {
-      content.append(renderUpgradeBanner());
-    }
 
     if (hasOtherFreeOptions(toyId)) {
       const foot = element('div', '', 'paywall-footer');
@@ -893,7 +816,6 @@ export function createAccount(toast) {
         const ultimate = activeProducts.find(isUltimateProduct) || null;
         if (ultimate) {
           content.append(renderUltimateHeroCard(ultimate));
-          if (!ultimate.owned) content.append(renderUpgradeBanner());
         }
         const otherProducts = activeProducts.filter(p => !ultimate || p.sku !== ultimate.sku);
         const bundles = otherProducts.filter(p => p.kind === 'bundle');

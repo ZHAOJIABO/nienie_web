@@ -479,9 +479,9 @@ test('free trial allows 1 full play (60% threshold), gates reset after consumpti
   }
 });
 
-test('Ultimate Collection upgrade credit deducts eligible prior purchases, avoids double counting, reverses on refund, and supports $0 instant upgrade', async () => {
+test('Ultimate Collection keeps its catalog price after single and bundle purchases', async () => {
   const clock = Date.UTC(2026, 11, 24, 12, 0, 0);
-  const mockSecret = 'upgrade-credit-secret-unit-test-12345';
+  const mockSecret = 'fixed-price-secret-unit-test-12345';
   const srv = await startServer({
     now: () => clock,
     env: { PANCAKE_MODE: 'mock', PANCAKE_MOCK_SECRET: mockSecret },
@@ -526,7 +526,7 @@ test('Ultimate Collection upgrade credit deducts eligible prior purchases, avoid
     setAdmin(srv.app.store, srv.app.store.findUserByUsername('boss'), true);
     assert.equal((await admin.req('/api/login', { method: 'POST', body: { username: 'boss', password: 'password123' } })).status, 200);
 
-    for (const sku of ['ultimate', 'diy', 'food', 'fruit', 'single:peach', 'single:cat']) {
+    for (const sku of ['ultimate', 'fruit', 'single:peach']) {
       assert.equal((await admin.req('/api/admin/product', { method: 'POST', body: { sku, active: true } })).status, 200);
     }
 
@@ -534,94 +534,11 @@ test('Ultimate Collection upgrade credit deducts eligible prior purchases, avoid
     const u1 = new Client(srv.baseUrl);
     assert.equal((await u1.req('/api/register', { method: 'POST', body: { username: 'u_single', password: 'password123' } })).status, 200);
     assert.equal((await getUltimate(u1)).amountCents, 1299);
-    assert.equal((await getUltimate(u1)).creditCents, undefined);
-
-    // Buy 1 single ($0.99) -> Ultimate becomes $12.00
-    await buyAndPay(u1, 'single:cat', 99, 'evt-u1-single');
-    let ult = await getUltimate(u1);
-    assert.equal(ult.baseAmountCents, 1299);
-    assert.equal(ult.creditCents, 99);
-    assert.equal(ult.amountCents, 1200);
-
-    // Checkout Ultimate at $12.00 and pay -> owned
-    await buyAndPay(u1, 'ultimate', 1200, 'evt-u1-ult');
-    ult = await getUltimate(u1);
-    assert.equal(ult.owned, true);
-
-    // 2. Buy DIY ($3.99) -> Ultimate becomes $9.00
-    const uDiy = new Client(srv.baseUrl);
-    assert.equal((await uDiy.req('/api/register', { method: 'POST', body: { username: 'u_diy', password: 'password123' } })).status, 200);
-    await buyAndPay(uDiy, 'diy', 399, 'evt-udiy');
-    ult = await getUltimate(uDiy);
-    assert.equal(ult.amountCents, 900);
-    assert.equal(ult.creditCents, 399);
-
-    // 3. Buy Food ($6.99) -> Ultimate becomes $6.00
-    const uFood = new Client(srv.baseUrl);
-    assert.equal((await uFood.req('/api/register', { method: 'POST', body: { username: 'u_food', password: 'password123' } })).status, 200);
-    await buyAndPay(uFood, 'food', 699, 'evt-ufood');
-    ult = await getUltimate(uFood);
-    assert.equal(ult.amountCents, 600);
-    assert.equal(ult.creditCents, 699);
-
-    // 4. Buy Fruit ($3.99) -> $9.00; then Food ($6.99) -> $2.01; then DIY ($3.99) -> $0.00 instant upgrade!
-    const uCombo = new Client(srv.baseUrl);
-    assert.equal((await uCombo.req('/api/register', { method: 'POST', body: { username: 'u_combo', password: 'password123' } })).status, 200);
-    const fruitOrdId = await buyAndPay(uCombo, 'fruit', 399, 'evt-uc-fruit');
-    ult = await getUltimate(uCombo);
-    assert.equal(ult.amountCents, 900);
-    assert.equal(ult.creditCents, 399);
-
-    await buyAndPay(uCombo, 'food', 699, 'evt-uc-food');
-    ult = await getUltimate(uCombo);
-    assert.equal(ult.amountCents, 201);
-    assert.equal(ult.creditCents, 1098);
-
-    // Refunding fruit restores price to $6.00 (no ghost credit)
-    assert.equal((await admin.req('/api/admin/refund', { method: 'POST', body: { orderId: fruitOrdId } })).status, 200);
-    ult = await getUltimate(uCombo);
-    assert.equal(ult.amountCents, 600);
-    assert.equal(ult.creditCents, 699);
-
-    // Re-buy fruit + DIY -> total paid = 699 + 399 + 399 = 1497 >= 1299 -> clamped to $0
-    await buyAndPay(uCombo, 'fruit', 399, 'evt-uc-fruit2');
-    await buyAndPay(uCombo, 'diy', 399, 'evt-uc-diy');
-    ult = await getUltimate(uCombo);
-    assert.equal(ult.amountCents, 0);
-    assert.equal(ult.creditCents, 1299);
-
-    // $0 checkout immediately unlocks Ultimate without external payment
-    const freeReqId = crypto.randomUUID();
-    const freeUp = await uCombo.req('/api/shop/checkout', {
-      method: 'POST',
-      body: { sku: 'ultimate', requestId: freeReqId },
-    });
-    assert.equal(freeUp.status, 200);
-    assert.equal(freeUp.json.status, 'paid');
-    assert.equal(freeUp.json.upgraded, true);
-    assert.equal(freeUp.json.amountCents, 0);
-    assert.ok(freeUp.json.me);
-    assert.ok(freeUp.json.shop);
-    assert.equal(freeUp.json.shop.products.find(p => p.sku === 'ultimate').owned, true);
-
-    // Idempotent retry on same requestId returns same $0 upgraded order
-    const freeRetry = await uCombo.req('/api/shop/checkout', {
-      method: 'POST',
-      body: { sku: 'ultimate', requestId: freeReqId },
-    });
-    assert.equal(freeRetry.status, 200);
-    assert.equal(freeRetry.json.orderId, freeUp.json.orderId);
-    assert.equal(freeRetry.json.upgraded, true);
-
-    // 5. Overlap deduplication: buying single:peach ($0.99) then fruit pack ($3.99, 6 toys including peach)
-    // does NOT credit peach twice: 99 + round(399 * 5/6) = 99 + 333 = 432 cents (instead of 498)
-    const uOverlap = new Client(srv.baseUrl);
-    assert.equal((await uOverlap.req('/api/register', { method: 'POST', body: { username: 'u_overlap', password: 'password123' } })).status, 200);
-    await buyAndPay(uOverlap, 'single:peach', 99, 'evt-uo-peach');
-    await buyAndPay(uOverlap, 'fruit', 399, 'evt-uo-fruit');
-    ult = await getUltimate(uOverlap);
-    assert.equal(ult.creditCents, 99 + Math.round((399 * 5) / 6));
-    assert.equal(ult.amountCents, 1299 - ult.creditCents);
+    await buyAndPay(u1, 'single:peach', 99, 'evt-peach');
+    await buyAndPay(u1, 'fruit', 399, 'evt-fruit');
+    assert.equal((await getUltimate(u1)).amountCents, 1299);
+    await buyAndPay(u1, 'ultimate', 1299, 'evt-ultimate');
+    assert.equal((await getUltimate(u1)).owned, true);
   } finally {
     await srv.cleanup();
   }
