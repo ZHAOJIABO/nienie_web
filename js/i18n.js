@@ -122,6 +122,9 @@ const DICTS = {
     'toy.sweetpotato': 'Molten Sweet Potato',
     'toy.pineapple': 'Crispy Pineapple Bun',
     'toy.peach': 'Bursting White Peach',
+    'err.texture': 'Could not load this squishy. Please retry.',
+    'toy.shiba': 'Honey Cream Shiba',
+    'toy.pudding': 'Caramel Lava Pudding',
     'toy.crisp': 'Crunchy Squishy',
     'toy.layer': 'Layered Crunchy Squishy',
     'toy.burger': 'Squishy Burger',
@@ -267,6 +270,9 @@ const DICTS = {
     'toy.sweetpotato': '流心烤红薯',
     'toy.pineapple': '酥皮菠萝包',
     'toy.peach': '爆浆白桃',
+    'err.texture': '捏捏贴图加载失败，请重试。',
+    'toy.shiba': '蜂蜜爆浆小柴犬',
+    'toy.pudding': '焦糖爆浆布丁',
     'toy.crisp': '脆皮捏捏',
     'toy.layer': '多层脆皮捏捏',
     'toy.burger': '汉堡捏捏',
@@ -352,6 +358,11 @@ export function setLocale(next, { persist = true } = {}) {
     try { window.dispatchEvent(new CustomEvent('nie:localechange', { detail: { locale } })); } catch {}
   }
   return locale;
+}
+
+export function registerToyName(id, name) {
+  DICTS.en['toy.' + id] = name.en;
+  DICTS.zh['toy.' + id] = name.zh;
 }
 
 export function toggleLocale() {

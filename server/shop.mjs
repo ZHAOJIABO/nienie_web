@@ -30,6 +30,8 @@ const TOY_LABELS = {
   sweetpotato: 'Molten Sweet Potato',
   pineapple: 'Crispy Pineapple Bun',
   peach: 'Bursting White Peach',
+  shiba: 'Honey Cream Shiba',
+  pudding: 'Caramel Lava Pudding',
   crisp: 'Crunchy Squishy',
   layer: 'Layered Crunchy Squishy',
   burger: 'Squishy Burger',
@@ -115,7 +117,8 @@ CREATE TABLE IF NOT EXISTS webhook_events (
 );
 `;
 
-export function initShop(store, catalog, now = Date.now()) {
+export function initShop(store, catalog, now = Date.now(), packs = []) {
+  const labels = new Map(packs.map(p => [p.id, p.name.en]));
   const db = store.db;
   db.exec(SHOP_SCHEMA);
 
@@ -169,7 +172,7 @@ export function initShop(store, catalog, now = Date.now()) {
     let idx = 20;
     for (const toyId of allToys) {
       if (toyId === 'diy') continue;
-      const label = TOY_LABELS[toyId] || toyId;
+      const label = labels.get(toyId) || TOY_LABELS[toyId] || toyId;
       insert.run(
         `single:${toyId}`,
         'single',

@@ -120,6 +120,11 @@ test('静态白名单：允许站点资源，拒绝后端/文档/隐藏文件与
   assert.equal(css.status, 200);
   assert.match(css.headers.get('content-type'), /text\/css/);
 
+  const modulePath = home.text.match(/from '(\.\/js\/tray-and-toys\.js[^']*)'/)[1];
+  const toys = await c.get(modulePath.slice(1));
+  assert.match(toys.text, /export function shibaShape/);
+  assert.equal(toys.headers.get('cache-control'), 'no-cache');
+
   const js = await c.get('/js/recorder.js');
   assert.equal(js.status, 200);
   assert.match(js.headers.get('content-type'), /javascript/);

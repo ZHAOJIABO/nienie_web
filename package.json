@@ -11,6 +11,7 @@
     "pancake:setup": "sh server/run-node.sh server/pancake-setup.mjs"
   },
   "dependencies": {
-    "@waffo/pancake-ts": "^0.30.0"
+    "@waffo/pancake-ts": "^0.30.0",
+    "pngjs": "^7.0.0"
   }
 }

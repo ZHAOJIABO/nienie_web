@@ -288,7 +288,9 @@
   </button>
   <section>
     <h2><span data-i18n="home.secCrispy">Crunchy Squishies</span> <small data-i18n="home.secCrispySub">Snap-through resistance · real falling shards · extra crunchy chilled · peel mode</small></h2>
-    <div class="grid big">
+    <div class="grid big" id="crispyGrid">
+      <button class="card glass" data-toy="shiba" data-name="Honey Cream Shiba"><span class="badge-new">NEW</span><span class="thumb"></span><b data-i18n="toy.shiba">Honey Cream Shiba</b></button>
+      <button class="card glass" data-toy="pudding" data-name="Caramel Lava Pudding"><span class="badge-new">NEW</span><span class="thumb"></span><b data-i18n="toy.pudding">Caramel Lava Pudding</b></button>
       <button class="card glass" data-toy="sweetpotato" data-name="Molten Sweet Potato"><span class="badge-new">NEW</span><span class="thumb"></span><b data-i18n="toy.sweetpotato">Molten Sweet Potato</b></button>
       <button class="card glass" data-toy="pineapple" data-name="Crispy Pineapple Bun"><span class="badge-new">NEW</span><span class="thumb"></span><b data-i18n="toy.pineapple">Crispy Pineapple Bun</b></button>
       <button class="card glass" data-toy="peach" data-name="Bursting White Peach"><span class="badge-new">NEW</span><span class="thumb"></span><b data-i18n="toy.peach">Bursting White Peach</b></button>
@@ -331,7 +333,7 @@
   </section>
   <section>
     <h2 data-i18n="home.secMore">More Squishies</h2>
-    <div class="grid">
+    <div class="grid" id="moreGrid">
       <button class="card glass" data-toy="soap" data-name="Soap Ball Squishy"><span class="thumb"></span><b data-i18n="toy.soap">Soap Ball Squishy</b></button>
       <button class="card glass" data-toy="cake" data-name="Strawberry Cake"><span class="thumb"></span><b data-i18n="toy.cake">Strawberry Cake</b></button>
       <button class="card glass" data-toy="cat" data-name="Cream Kitty"><span class="thumb"></span><b data-i18n="toy.cat">Cream Kitty</b></button>
@@ -381,10 +383,13 @@ import {
   sweetPotatoShape, sweetPotatoShellGrad, makeSweetPotatoTex,
   pineappleBunShape, pineappleShellGrad, makePineappleTex,
   peachShape, peachShellGrad, makePeachTex,
+  shibaShape, makeShibaTex,
+  puddingShape, puddingShellGrad,
   DIY_DEFAULTS, makeCustomClayTex
 } from './js/tray-and-toys.js';
 import { createRecorder } from './js/recorder.js';
-import { t } from './js/i18n.js';
+import { t, registerToyName } from './js/i18n.js';
+import { createPackedToy } from './js/squishy-packs.js';
 import { createAccount } from './js/account.js';
 
 /* ───────────────────────── 配置 ───────────────────────── */
@@ -1688,7 +1693,7 @@ function advance(dt) {
       faceU.faceMix.value += ((deepest > 0.12 ? 1 : 0) - faceU.faceMix.value) * (1 - Math.exp(-14 * dt));
       syncMesh();
       if (isWax) {
-        kneadUpdate(dt, activity);
+        if (!TOYS[toyName].preserveTexture) kneadUpdate(dt, activity);
         waxUpdate(dt);
         stepDetachedShards(dt);
         stepCrumbs(dt);
@@ -2694,7 +2699,10 @@ function applyShellTempLook() {
   if (tn < 0) _baseShellCol.lerp(_frostCol, -tn * 0.24);
   shellMat.color.copy(_baseShellCol);
   const clear = toy.clear || 0;
-  const baseRough = clear ? 0.34 : 0.3;
+  const figure = toy.yolkInset !== undefined;
+  shellMat.thickness = figure ? .012 : .1;
+  shellMat.ior = figure ? 1.08 : 1.44;
+  const baseRough = figure ? .14 : clear ? .34 : .3;
   // 冷藏略带白霜磨砂感，捂热表面微微出油发亮
   shellMat.roughness = Math.max(0.14, Math.min(0.62, baseRough + (tn < 0 ? -tn * 0.14 : -tn * 0.10)));
   shellMat.clearcoat = tn < 0 ? 0.72 : tn > 0 ? 0.42 : 0.55;
@@ -3895,6 +3903,7 @@ function yolkReset() {
   const j = TOYS[toyName].juice || { color: 0xffa51f, atten: 0xff8a00, stain: [1.0, 0.36, 0.02] };      // 每只爆浆捏捏的浆颜色不一样
   if (j.fluid) fluidProfile(j.fluid);      // 有的浆不是稀的（芒果里是奶油）
   slimeMat.color.set(j.color); slimeMat.attenuationColor.set(j.atten); yolkIn.material.color.set(j.color); faceU.stainCol.value.set(...j.stain);
+  YOLK.inset = TOYS[toyName].yolkInset ?? 0.2;
   YOLK.left = YOLK.total; YOLK.absorbed = 0; YOLK.sip = 0; YOLK.holes.length = 0; YOLK.acc = 0; YOLK.wait = 0; SL.n = 0; sv.fill(0); bondJ.fill(-1); slimeAcc = 0; slimeGeo.setDrawRange(0, 0);
 }
 function yolkUpdate(dt) {
@@ -3952,7 +3961,7 @@ function yolkUpdate(dt) {
   if (k === 3 || !SL.n) slimeAcc = 0;
   activity = soft;
   yolkAbsorb(dt, soft);
-  stainUpdate(dt, soft);
+  if (!TOYS[toyName].preserveTexture) stainUpdate(dt, soft);
   slimeSurface();
 }
 
@@ -4018,6 +4027,19 @@ const TOYS = {
     wax: true, shellColor: 0xffffff, shellGrad: pineappleShellGrad, shellT: 0.064,
     tint: [0.98, 0.86, 0.56], feel: CLAY_FEEL, look: CLAY_LOOK
   },
+  shiba: {
+    shape: shibaShape, face: () => makeShibaTex(bakeTex),
+    wax: true, yolk: true, clear: 0.85, shellT: 0.04, crackAt: 0.06, shatterAt: 0.15,
+    juice: { fluid: 'cream', color: 0xffc041, atten: 0xe88b19, stain: [1, 0.54, 0.09] },
+    tint: [1, 0.81, 0.68], feel: EGG_FEEL, look: CLAY_LOOK
+  },
+  pudding: {
+    shape: puddingShape, face: () => bakeTex(256, 97, (x, y) => [255, 225 + 10 * y, 141 + 18 * y]),
+    wax: true, yolk: true, shellColor: 0xffffff, shellGrad: puddingShellGrad,
+    shellT: 0.045, crackAt: 0.055, shatterAt: 0.14,
+    juice: { fluid: 'cream', color: 0xffb52e, atten: 0xe58413, stain: [1, 0.48, 0.05] },
+    tint: [1, 0.87, 0.62], feel: EGG_FEEL, look: CLAY_LOOK
+  },
   peach: {
     shape: peachShape, face: () => makePeachTex(bakeTex),
     wax: true, yolk: true, shellColor: 0xffffff, shellGrad: peachShellGrad, clear: 0.48, shellT: 0.06,
@@ -4029,6 +4051,25 @@ const TOYS = {
     tint: [0.9, 0.8, 0.84], feel: CLAY_FEEL, look: CLAY_LOOK, topping: 'sprinkles'
   },
 };
+
+// Register before account/history snapshots the cards. No code is evaluated from packs.
+const packs = JSON.parse(document.getElementById('squishy-packs')?.textContent || '[]');
+for (const pack of packs.reverse()) {
+  const { id, name } = pack;
+  registerToyName(id, name);
+  const toy = TOYS[id] = createPackedToy(pack, {
+    bakeTex, feels: { egg: EGG_FEEL, clay: CLAY_FEEL, soft: null }, look: CLAY_LOOK,
+  });
+  const card = document.createElement('button');
+  card.className = 'card glass';
+  card.dataset.toy = id;
+  if (toy.thumbnail) card.dataset.thumbnail = toy.thumbnail;
+  card.innerHTML = '<span class="badge-new">NEW</span><span class="thumb"></span><b></b>';
+  const label = card.querySelector('b');
+  label.dataset.i18n = 'toy.' + id;
+  label.textContent = card.dataset.name = t(label.dataset.i18n);
+  document.getElementById(toy.wax ? 'crispyGrid' : 'moreGrid').prepend(card);
+}
 
 const DIY_SHAPES = {
   crisp: crispShape,
@@ -4099,6 +4140,7 @@ function loadToy(name) {
 // 页面先出来，缩略图在首页上一张一张补；算好的存在浏览器里，下次打开直接用。
 const THUMB_KEY = 'nie-thumbs-' + (document.querySelector('script[type="module"]')?.textContent.length || 0);     // 代码一改，旧缩略图就作废
 const STATIC_THUMBS = new Set([
+  'shiba', 'pudding',
   'sweetpotato', 'pineapple', 'peach', 'crisp', 'layer', 'burger', 'fries', 'donut', 'carrot', 'hotdog',
   'bread', 'ice', 'egg', 'mango', 'choco', 'melon', 'berry', 'apple', 'citrus', 'malt',
   'bead', 'pearl', 'brick', 'butter', 'fizz', 'fizzO', 'fizzC', 'fizzL', 'soap', 'cake', 'cat', 'slime',
@@ -4110,18 +4152,33 @@ function makeThumbs() {
   for (const el of document.querySelectorAll('.card[data-toy]')) {
     const id = el.dataset.toy;
     const thumb = el.querySelector('.thumb');
+    if (el.dataset.thumbnail) {
+      thumb.style.backgroundImage = `url(${el.dataset.thumbnail})`;
+      continue;
+    }
     if (STATIC_THUMBS.has(id)) {
       thumb.style.backgroundImage = `url(assets/thumbs/${id}.webp)`;
       continue;
     }
-    const u = cache[id];
+    const u = TOYS[id]?.prepare ? null : cache[id];
     if (u) thumb.style.backgroundImage = `url(${u})`; else todo.push(el);
   }
   if (!todo.length) return;
   const tc = document.createElement('canvas'); tc.width = tc.height = 420; const g = tc.getContext('2d');
-  const step = () => {
-    if (playing) { setTimeout(step, 400); return; }             // 正在玩的时候不抢画面，回到首页再接着补
-    const el = todo.shift();
+  const step = async () => {
+    if (playing) { setTimeout(step, 400); return; }
+    const el = todo[0], toy = TOYS[el.dataset.toy];
+    if (toy.prepare) {
+      try { await toy.prepare(); }
+      catch (error) {
+        console.warn('Invalid squishy:', el.dataset.toy, error);
+        el.disabled = true; todo.shift();
+        if (todo.length) setTimeout(step, 20);
+        return;
+      }
+      if (playing) { setTimeout(step, 400); return; }
+    }
+    todo.shift();
     renderer.setSize(640, 640, false); camera.aspect = 1; camera.fov = 30; camera.updateProjectionMatrix();
     camera.position.set(0, 2.3, 5.4); camera.lookAt(0, 0.62, 0);
     if (TOYS[el.dataset.toy].top) { camera.position.set(0, 4.2, 4.0); camera.lookAt(0, 0.25, 0); }
@@ -4129,7 +4186,8 @@ function makeThumbs() {
     if (TOYS[el.dataset.toy].fluid) { for (let i = 0; i < 60; i++) slimeStep(); slimeSurface(); }
     renderer.render(scene, camera);
     g.clearRect(0, 0, 420, 420); g.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, 420, 420);
-    const u = tc.toDataURL(); cache[el.dataset.toy] = u;
+    const u = tc.toDataURL();
+    if (!toy.prepare) cache[el.dataset.toy] = u;
     el.querySelector('.thumb').style.backgroundImage = `url(${u})`;
     if (todo.length) { setTimeout(step, 20); return; }
     try {
@@ -4388,7 +4446,7 @@ function enterToy(el) {
   }
   if (restored) showToast(t('trial.resumed'));
 }
-const account = createAccount(showToast);
+const account = createAccount(showToast, id => TOYS[id]?.prepare?.());
 for (const el of document.querySelectorAll('.card[data-toy]')) {
   el.onclick = () => account.start(el.dataset.toy, () => enterToy(el));
 }

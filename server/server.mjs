@@ -213,7 +213,10 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
   const baseToys = createCatalog(resolvedRoot);
   store.initDefaultTrialToys(FREE_TRIAL_TOYS, now());
   initAnalytics(store);
-  initShop(store, baseToys(), now());
+  initShop(store, baseToys(), now(), baseToys.packs);
+  const packData = JSON.stringify(baseToys.packs).replaceAll('<', '\\u003c');
+  const packImages = new Set(baseToys.packs.flatMap(p =>
+    [p.thumbnail, p.textures.normal, p.textures.pressed].filter(Boolean).map(file => p.base.slice(1) + file)));
   store.ga4 = createGa4(store.db, env, now, ga4Transport);
   const pancake = customPancake || createPancake(env, { now });
   const adminTzOffsetMs = parseAdminTzOffsetMs(env);
@@ -651,13 +654,15 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
     if (!found) return sendError(res, 404, 'not_found');
     const { real, rel, stat } = found;
     const type = MIME[extname(real).toLowerCase()];
-    if (rel === 'index.html') {
+    if (rel.startsWith('assets/squishies/') && !packImages.has(rel)) return sendError(res, 404, 'not_found');
+    if (rel === 'index.html' || rel === 'admin/index.html') {
       const geo = geoLocale.resolveRequestLocale(req);
       const html = readFileSync(real, 'utf8').replace(
         '<html lang="en" data-locale="en">',
         `<html lang="en" data-locale="en" data-geo-locale="${geo}">`
       );
-      const body = Buffer.from(html, 'utf8');
+      const body = Buffer.from(html.replace('<head>', () =>
+        `<head><script type="application/json" id="squishy-packs">${packData}</script>`), 'utf8');
       res.writeHead(200, {
         'Content-Type': type,
         'Content-Length': body.length,
@@ -677,7 +682,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       'Referrer-Policy': 'same-origin',
       'X-Frame-Options': 'SAMEORIGIN',
       'Cache-Control':
-        rel.startsWith('admin/')
+        rel.startsWith('admin/') || rel.endsWith('.js') || rel.startsWith('assets/squishies/')
           ? 'no-cache'
           : rel.startsWith('assets/') || rel.startsWith('sounds/')
             ? 'public, max-age=86400'

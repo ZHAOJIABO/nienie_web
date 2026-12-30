@@ -1,5 +1,9 @@
 **
 !package.json
+!package-lock.json
+!favicon.ico
+!assets/
+!assets/**
 !LICENSE
 !index.html
 !sounds.js

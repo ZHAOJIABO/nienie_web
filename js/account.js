@@ -1,4 +1,4 @@
-import { locale, setLocale } from './i18n.js';
+import { locale, setLocale, t } from './i18n.js';
 
 const messages = {
   en: {
@@ -107,7 +107,7 @@ const messages = {
 };
 
 const TOY_EMOJI = {
-  sweetpotato: '🍠', pineapple: '🍍', peach: '🍑', crisp: '🍡', layer: '🥐',
+  sweetpotato: '🍠', pineapple: '🍍', peach: '🍑', shiba: '🐶', pudding: '🍮', crisp: '🍡', layer: '🥐',
   burger: '🍔', fries: '🍟', donut: '🍩', carrot: '🥕', hotdog: '🌭',
   bread: '🍞', ice: '🍦', egg: '🥚', mango: '🥭', choco: '🍫',
   melon: '🍉', berry: '🍓', apple: '🍎', citrus: '🍊', malt: '🍯',
@@ -149,7 +149,7 @@ function element(tag, text, cls) {
   return el;
 }
 
-export function createAccount(toast) {
+export function createAccount(toast, prepareToy) {
   const home = document.querySelector('#home');
   const toys = new Map([...home.querySelectorAll('[data-toy]')].map(card => [card.dataset.toy, card]));
   toys.set('diy', document.querySelector('#openDiyHome'));
@@ -217,7 +217,7 @@ export function createAccount(toast) {
       return badge;
     }
     const img = document.createElement('img');
-    img.src = `/assets/thumbs/${id}.webp`;
+    img.src = toys.get(id)?.dataset.thumbnail || `/assets/thumbs/${id}.webp`;
     img.alt = label;
     img.title = label;
     img.loading = 'lazy';
@@ -1003,6 +1003,10 @@ export function createAccount(toast) {
       if (!profile || refreshing) await refresh();
       await api('access', isReset ? { toyId, action: 'reset' } : { toyId });
       if (!profile.allowed.includes(toyId)) refreshHome();
+      if (prepareToy && !isReset) {
+        try { await prepareToy(toyId); }
+        catch { toast(t('err.texture')); return; }
+      }
     } catch (e) {
       if (e.status === 403) {
         forbidden = true;

@@ -1,14 +1,21 @@
 const $ = id => document.getElementById(id);
 const names = {
-  diy:'DIY 定制脆皮', sweetpotato:'流心烤红薯', pineapple:'酥皮菠萝包', peach:'爆浆白桃', crisp:'脆皮捏捏', layer:'多层脆皮捏捏', burger:'汉堡捏捏', fries:'薯条捏捏', donut:'甜甜圈捏捏', carrot:'胡萝卜捏捏', hotdog:'热狗捏捏', bread:'面包捏捏', ice:'脆皮冰激凌', egg:'咸鸭蛋捏捏', mango:'芒果爆浆捏捏', choco:'巧克力脆球捏', melon:'西瓜捏捏', berry:'草莓捏捏', apple:'苹果片捏捏', citrus:'橙子柠檬片捏捏', malt:'麦芽糖捏捏', bead:'粉珠捏捏', pearl:'蓝珠捏捏', brick:'积木捏捏', butter:'凡士林黄油条捏捏', fizz:'碳酸小袋子捏捏', fizzO:'橘子气泡水捏捏', fizzC:'可乐气泡水捏捏', fizzL:'荔枝气泡水捏捏', soap:'肥皂球捏捏', cake:'草莓蛋糕', cat:'奶油小猫', slime:'史莱姆',
+  diy:'DIY 定制脆皮', sweetpotato:'流心烤红薯', pineapple:'酥皮菠萝包', peach:'爆浆白桃', shiba:'蜂蜜爆浆小柴犬', pudding:'焦糖爆浆布丁', crisp:'脆皮捏捏', layer:'多层脆皮捏捏', burger:'汉堡捏捏', fries:'薯条捏捏', donut:'甜甜圈捏捏', carrot:'胡萝卜捏捏', hotdog:'热狗捏捏', bread:'面包捏捏', ice:'脆皮冰激凌', egg:'咸鸭蛋捏捏', mango:'芒果爆浆捏捏', choco:'巧克力脆球捏', melon:'西瓜捏捏', berry:'草莓捏捏', apple:'苹果片捏捏', citrus:'橙子柠檬片捏捏', malt:'麦芽糖捏捏', bead:'粉珠捏捏', pearl:'蓝珠捏捏', brick:'积木捏捏', butter:'凡士林黄油条捏捏', fizz:'碳酸小袋子捏捏', fizzO:'橘子气泡水捏捏', fizzC:'可乐气泡水捏捏', fizzL:'荔枝气泡水捏捏', soap:'肥皂球捏捏', cake:'草莓蛋糕', cat:'奶油小猫', slime:'史莱姆',
 };
 const TOY_GROUPS = [
   { label: 'DIY 工坊', ids: ['diy'] },
-  { label: '脆皮捏捏', ids: ['sweetpotato','pineapple','peach','crisp','layer','burger','fries','donut','carrot','hotdog','bread','ice','egg','mango','choco','melon','berry','apple','citrus'] },
+  { label: '脆皮捏捏', ids: ['shiba','pudding','sweetpotato','pineapple','peach','crisp','layer','burger','fries','donut','carrot','hotdog','bread','ice','egg','mango','choco','melon','berry','apple','citrus'] },
   { label: '球皮捏捏', ids: ['malt','bead','pearl','brick','butter'] },
   { label: '气泡水捏捏', ids: ['fizz','fizzO','fizzC','fizzL'] },
   { label: '更多捏捏', ids: ['soap','cake','cat','slime'] },
 ];
+const packThumbs = new Map();
+for (const pack of JSON.parse($('squishy-packs')?.textContent || '[]')) {
+  names[pack.id] = pack.name.zh;
+  const group = TOY_GROUPS.find(g => g.label === (pack.shell.enabled ? '脆皮捏捏' : '更多捏捏'));
+  group.ids.push(pack.id);
+  packThumbs.set(pack.id, pack.base + (pack.thumbnail || pack.textures.normal));
+}
 const pages = {
   overview:['数据概览','今日数据和每日趋势按北京时间 (UTC+8) 统计，活跃身份包含游客。'],
   analytics:['行为分析','近 14 天热门款式、有效游玩时长与次日/7日留存（北京时间）。'],
@@ -47,7 +54,7 @@ function toyThumb(id, sizeClass = 'mini-thumb') {
     return badge;
   }
   const img = document.createElement('img');
-  img.src = `/assets/thumbs/${id}.webp`;
+  img.src = packThumbs.get(id) || `/assets/thumbs/${id}.webp`;
   img.alt = toy(id);
   img.title = toy(id);
   img.loading = 'lazy';

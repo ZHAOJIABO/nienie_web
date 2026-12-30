@@ -23,6 +23,14 @@ npm run backend
 
 打开 `http://127.0.0.1:8787/`。浏览器仍需能访问 jsDelivr 加载 Three.js。接口与前端同源，不能只用静态服务器或 GitHub Pages；不要将整个仓库暴露为静态目录，尤其是数据库。部署时使用 HTTPS、持久化数据库目录和备份。
 
+## 数据包捏捏（路线 B）
+
+Web 后端启动时扫描 `assets/squishies/<id>/config.json`，每个目录为一款公开玩具。以 [微笑眼镜仔](assets/squishies/portrait/config.json) 为例，参数决定三维轮廓，两张图决定正常和按压表情；碎壳、爆浆和手感仍由引擎计算。老款仍可沿用内置定义。
+
+- [照片 → 参数和双表情贴图、制作和发布说明](tools/README.md)。照片制作是独立的 Node 24 命令，不是玩家上传入口。原图及密钥不要放在项目里。
+- 不用 AI 也能验证：复制整个 `portrait` 目录为 `portrait2`，把新配置的 `id` 改成 `portrait2`，改 `name`、`geometry.faceWidth` 和 `juice.color`，重启 `npm run backend`，刷新首页。只改目录名而不改 ID 会被跳过。
+- 服务启动后新增、删除或修改数据包都要重启。Docker 部署需重新构建应用镜像。不是微信小游戏或离线包功能。
+
 ## 账号与记录
 
 - 默认英文，在首页可切换简体中文。游客可以直接体验，点 My collection 注册或登录，游客记录合并到账号。退出登录会开启新的游客会话。

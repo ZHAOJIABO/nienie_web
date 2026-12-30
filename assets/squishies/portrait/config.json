@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "portrait",
+  "name": { "en": "Smiling Specs", "zh": "微笑眼镜仔" },
+  "geometry": {
+    "template": "human", "faceWidth": 1.02, "faceHeight": 1.13,
+    "noseHeight": 0.115, "earSize": 0.16, "hairHeight": 0.065, "scale": 0.82
+  },
+  "textures": { "mapping": "radial", "normal": "normal.webp", "pressed": "pressed.webp" },
+  "thumbnail": "thumbnail.webp",
+  "physics": { "preset": "egg" },
+  "shell": {
+    "enabled": true, "thickness": 0.038, "transparency": 0.93,
+    "crackAt": 0.055, "shatterAt": 0.13, "detachAt": 0.22
+  },
+  "juice": { "enabled": true, "type": "cream", "color": "#ffca42", "atten": "#f59e17", "stain": [1, 0.62, 0.08] },
+  "tint": [1, 0.77, 0.73],
+  "preserveTexture": true
+}

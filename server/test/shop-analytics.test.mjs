@@ -120,8 +120,12 @@ test('shop defaults all toys free and products inactive; checkout, webhook entit
     assert.equal((await admin.req('/api/admin/product', { method: 'POST', body: { sku: 'ultimate', amountCents: 1299, active: true } })).status, 200);
     const shopWithUltimate = await buyer.req('/api/shop');
     const ult = shopWithUltimate.json.products.find(p => p.sku === 'ultimate');
-    assert.equal(ult.separateTotalCents, 32 * 99 + 399); // $35.67 = 32 * $0.99 + $3.99 DIY
-    assert.equal(ult.savePct, 64);
+    assert.ok(ult.toyIds.includes('pudding'));
+    assert.ok(ult.toyIds.includes('shiba'));
+    assert.ok(ult.toyIds.includes('portrait'));
+    const separate = (ult.toyIds.length - 1) * 99 + 399; // 单品 + DIY
+    assert.equal(ult.separateTotalCents, separate);
+    assert.equal(ult.savePct, Math.round(100 * (1 - 1299 / separate)));
     assert.equal((await admin.req('/api/admin/rule', { method: 'POST', body: { username: null, toyId: 'mango', allowed: false } })).status, 200);
 
     // Before purchase, buyer cannot access locked mango

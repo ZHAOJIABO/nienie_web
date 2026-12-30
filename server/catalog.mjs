@@ -2,7 +2,9 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-export function readBaseToys(root) {
+import { readPacks } from './squishy-packs.mjs';
+
+function builtins(root) {
   const toys = ['diy'];
   try {
     const html = readFileSync(join(root, 'index.html'), 'utf8');
@@ -15,17 +17,24 @@ export function readBaseToys(root) {
   return toys;
 }
 
-// 按 mtime 缓存，改了 index.html 无需重启
+export function readBaseToys(root) {
+  return createCatalog(root)();
+}
+
+// HTML changes are picked up live; restart to publish a new pack snapshot.
 export function createCatalog(root) {
+  const packs = readPacks(root, builtins(root));
   let cache = { mtimeMs: -1, toys: ['diy'] };
-  return function baseToys() {
+  function baseToys() {
     let mtimeMs = -1;
     try {
       mtimeMs = statSync(join(root, 'index.html')).mtimeMs;
     } catch {}
     if (mtimeMs !== cache.mtimeMs) {
-      cache = { mtimeMs, toys: readBaseToys(root) };
+      cache = { mtimeMs, toys: [...new Set([...builtins(root), ...packs.map(p => p.id)])] };
     }
     return cache.toys;
-  };
+  }
+  baseToys.packs = packs;
+  return baseToys;
 }

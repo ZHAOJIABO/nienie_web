@@ -122,7 +122,7 @@ async function cmdSyncProducts(client, storeId, flags) {
   const store = new Store(dbPath);
   try {
     const catalog = createCatalog(ROOT);
-    initShop(store, catalog(), Date.now());
+    initShop(store, catalog(), Date.now(), catalog.packs);
     const rows = store.db.prepare('SELECT * FROM products ORDER BY sort_order ASC, sku ASC').all();
     const targets = includeSingles ? rows : rows.filter(r => DEFAULT_BUNDLE_SKUS.includes(r.sku));
 
@@ -217,7 +217,7 @@ async function cmdPublishProducts(client, storeId, flags) {
   const store = new Store(dbPath);
   try {
     const catalog = createCatalog(ROOT);
-    initShop(store, catalog(), Date.now());
+    initShop(store, catalog(), Date.now(), catalog.packs);
     const rows = store.db.prepare('SELECT * FROM products ORDER BY sort_order ASC, sku ASC').all();
     const targets = includeAll ? rows : rows.filter(r => DEFAULT_BUNDLE_SKUS.includes(r.sku) || r.pancake_product_id || envMap[r.sku]);
 

@@ -272,6 +272,47 @@ export function makePeachTex(bakeTex) {
   });
 }
 
+// 柴犬：沿球面左右两条耳轴隆起，耳根与脸颊共用软体网格。
+export function shibaShape(x, y, z) {
+  const ear = sm01(1 - Math.hypot(Math.abs(x) - 0.62, y - 0.78, z - 0.08) / 0.39);
+  const cheek = 1 + 0.09 * Math.exp(-12 * (y + 0.18) ** 2);
+  const muzzle = Math.exp(-8 * (x*x + (y - 0.03) ** 2)) * Math.max(0, z);
+  return [x * (1.12 * cheek + 0.34 * ear), y * (y < 0 ? 0.78 : 0.96) + 0.57 * ear,
+    z * (0.95 + 0.3 * ear) + 0.13 * muzzle];
+}
+
+export function makeShibaTex(bakeTex) {
+  return bakeTex(768, 103, (dx, y, z) => {
+    const x = Math.abs(dx), cream = [255, 244, 217], ink = [54, 31, 26];
+    const oval = (cx, cy, w, h) => ((x-cx)/w)**2 + ((y-cy)/h)**2 < 1;
+    if (z > 0) {
+      if (y > 0.59 && z > 0.18 && oval(0.61, 0.73, 0.13, 0.14)) return [255, 156, 138];
+      if (oval(0.33, 0.28, 0.078, 0.095)) return oval(0.31, 0.32, 0.023, 0.025) ? cream : ink;
+      if (oval(0.31, 0.48, 0.088, 0.043)) return cream;
+      if (oval(0, 0.16, 0.094, 0.059)) return ink;
+      if ((x < 0.014 && y > 0.03 && y < 0.13) || (x < 0.19 && Math.abs(y - 0.04 + 0.067 * Math.sin(x * 17)) < 0.014)) return ink;
+      if (oval(0.51, 0.105, 0.11, 0.052)) return [255, 142, 125];
+      if (oval(0, 0, 0.36, 0.23) || y < 0.07 - 0.28 * x) return cream;
+    }
+    return y < -0.43 ? cream : [240, 143 + 18*y, 54];
+  });
+}
+
+// 焦糖布丁：圆角锥台，裙边十二道竖褶。
+export function puddingShape(x, y, z) {
+  const r = Math.pow(Math.hypot(x, z) ** 6 + Math.abs(y / 0.76) ** 6, -1 / 6);
+  const h = y * r;
+  const width = r * (1.06 - 0.21 * h) * (1 + 0.045 * Math.cos(12 * Math.atan2(z, x)) * sm01(Math.hypot(x,z) * r));
+  return [x * width, h, z * width];
+}
+
+export function puddingShellGrad(x, y, z) {
+  const a = Math.atan2(z, x);
+  const drip = 0.29 * (0.5 + 0.5 * Math.sin(7 * a + Math.cos(3 * a))) ** 5;
+  const caramel = sm01((y + drip - 0.46) / 0.12);
+  return [1 - 0.38 * caramel, 0.83 - 0.6 * caramel, 0.43 - 0.38 * caramel].map(v => v ** 2.2);
+}
+
 // ───────────────────────── DIY 工坊自定义配方工厂 ─────────────────────────
 export const DIY_DEFAULTS = {
   shape: 'crisp',        // crisp | sweetpotato | pineapple | peach | egg | donut
