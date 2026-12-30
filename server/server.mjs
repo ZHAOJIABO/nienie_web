@@ -6,6 +6,7 @@ import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { changeRule, changeUserAllRules, isAdmin, overview, parseAdminTzOffsetMs, rulesFor, userDetail, userList } from './admin.mjs';
+import { initVisitors, noteGuest, linkGuest, visitors } from './visitors.mjs';
 import { adminAnalytics, initAnalytics, migrateActivity, recordActivity } from './analytics.mjs';
 import { createGeoLocale } from './geo.mjs';
 import { createPancake } from './pancake.mjs';
@@ -213,6 +214,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
   const baseToys = createCatalog(resolvedRoot);
   store.initDefaultTrialToys(FREE_TRIAL_TOYS, now());
   initAnalytics(store);
+  initVisitors(store, now());
   initShop(store, baseToys(), now());
   store.ga4 = createGa4(store.db, env, now, ga4Transport);
   const pancake = customPancake || createPancake(env, { now });
@@ -386,10 +388,11 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
   }
 
   // 登录 / 注册成功后切换身份：若原来是游客，先把游客记录迁移到账号，再作废旧会话
-  function switchToUser(req, res, user) {
+  function switchToUser(req, res, user, outcome = 'login') {
     const old = currentSession(req);
     if (old) {
       if (old.kind === 'guest') {
+        linkGuest(store, `guest:${old.id}`, `user:${user.id}`, outcome);
         store.migratePlays(`guest:${old.id}`, `user:${user.id}`);
         store.migrateTrials(`guest:${old.id}`, `user:${user.id}`);
         migrateActivity(store, `guest:${old.id}`, `user:${user.id}`);
@@ -418,7 +421,7 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
         // 唯一约束兜底（单进程下基本不会走到）
         return sendError(res, 409, 'username_taken');
       }
-      return switchToUser(req, res, user);
+      return switchToUser(req, res, user, 'register');
     }
 
     if (pathname === '/api/login') {
@@ -496,7 +499,9 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       if (!isValidUuid(playId)) return sendError(res, 400, 'invalid_play_id');
       const s = ensureSession(req, res);
       if (!effectiveAllowed(s, toyId)) return sendError(res, 403, 'forbidden');
-      const result = store.recordPlay(ownerKey(s), playId.toLowerCase(), toyId, now());
+      const at = now();
+      const result = store.recordPlay(ownerKey(s), playId.toLowerCase(), toyId, at);
+      if (s.kind === 'guest' && result === 'recorded') noteGuest(store, ownerKey(s), req, at);
       if (result === 'conflict') return sendError(res, 409, 'play_id_conflict');
       return sendJson(res, 200, { ...mePayload(s), recorded: result === 'recorded' });
     }
@@ -589,6 +594,12 @@ export function createApp({ root, dbPath, now = () => Date.now(), env = process.
       if (req.method !== 'GET') return sendError(res,405,'method_not_allowed');
       const params = new URL(req.url,'http://localhost').searchParams;
       if (path === 'overview') return sendJson(res,200,overview(store,baseToys(),session.username,now(),adminTzOffsetMs));
+      if (path === 'visitors') {
+        const page = Number(params.get('page') || 1);
+        if (!Number.isInteger(page) || page < 1 || page > 1000000) return sendError(res, 400, 'invalid_request');
+        res.setHeader('Cache-Control', 'private, no-store');
+        return sendJson(res, 200, visitors(store, now(), adminTzOffsetMs, page));
+      }
       if (path === 'analytics') {
         const days = Number(params.get('days') || 14);
         if (!Number.isInteger(days) || days < 7 || days > 30) return sendError(res, 400, 'invalid_request');

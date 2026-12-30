@@ -286,6 +286,42 @@ function users(data) {
   const next = button('下一页',()=>search(query,index+1)); next.disabled = !data.more;
   return group('card',form,summary,list,group('pager',prev,`第 ${index} 页`,next));
 }
+let visitorPage = 1;
+function visitorView(v) {
+  const duration = ms => ms == null ? '未上报' : `${Math.floor(ms/60000)}分${Math.floor(ms/1000)%60}秒`;
+  const metrics = group('metrics');
+  for (const [label,value] of [
+    ['累计玩家（估算）',number(v.estimated)], ['累计游客组',number(v.groups)],
+    ['累计注册账号',number(v.users)], ['游客注册率',v.tracked ? pct(v.registered/v.tracked) : '—'],
+    ['玩过的账号',number(v.accounts)], ['游客会话',number(v.sessions)],
+    ['游客游玩次数',number(v.plays)], ['游客有效时长',duration(v.ms)],
+  ]) metrics.append(group('card',el('small',label),el('strong',value)));
+  const rows = v.rows.map(g => {
+    const ua = g.ua || '';
+    const browser = ua.match(/(?:EdgA?|EdgiOS|MicroMessenger|OPR|Firefox|FxiOS|CriOS)\/[\d.]+/)?.[0]
+      || ua.match(/Chrome\/[\d.]+/)?.[0] || (ua.includes('Safari/') ? 'Safari' : '其他浏览器');
+    const device = ua.match(/Android|iPhone|iPad|Windows|Macintosh|Linux/)?.[0];
+    const details = el('details');
+    details.append(el('summary',ua ? [device,browser].filter(Boolean).join(' · ') : '无浏览器信息'),el('small',ua));
+    const count = g.toys.reduce((n,t)=>n+t.plays,0);
+    const ms = g.toys.some(t=>t.ms!=null) ? g.toys.reduce((n,t)=>n+t.ms,0) : null;
+    return [group('name',el('strong',g.ip || '无 IP 记录'),details),
+      group('name',time(g.last),el('small',`首次 ${time(g.first)}`)),
+      group('name',`${g.sessions} 个会话`,el('small',`注册 ${g.registrations} · 登录 ${g.logins}`)),
+      group('name',`${count} 次`,el('small',duration(ms))),
+      group('name',...g.toys.map(t=>el('div',`${toy(t.toy)} × ${t.plays} · ${duration(t.ms)}`)))];
+  });
+  const go = n => run(async()=>{ visitorPage=n; await load(); });
+  const prev = button('上一页',()=>go(v.page-1)); prev.disabled = v.page===1;
+  const next = button('下一页',()=>go(v.page+1)); next.disabled = !v.more;
+  const daily = el('details');
+  daily.append(el('summary','近 14 天每日新增游客会话（北京时间）'),table(['首次游玩日期','新增游客会话'],v.daily.reverse().map(d=>[d.date,number(d.count)])));
+  return [metrics,group('card visitors',el('h2','游客游玩明细'),
+    el('p','相同的最近 IP 和浏览器 UA 合为一组，缺失时按会话单列。估算玩家 = 玩过的账号 + 未关联账号的游客组。共享网络可能少算，换设备或 IP 可能多算。'),
+    el('p',`注册率：新采集的 ${v.tracked} 个游客会话中有 ${v.registered} 个直接注册，登录已有账号不算注册。仅统计游客阶段的游玩，时长只计已上报部分。`),
+    daily,table(['IP / 浏览器','最近游玩','会话与转化','次数 / 时长','款式明细'],rows),
+    group('pager',prev,`第 ${v.page} 页`,next))];
+}
 function analyticsView(data) {
   const s = data.summary || {};
   const ret = data.retention || {};
@@ -625,9 +661,9 @@ async function load(message = '') {
   } else if (page === 'users') {
     nodes = [users(await api('admin/users?'+new URLSearchParams({q:query,page:index})))];
   } else if (page === 'analytics') {
-    const [ov, an] = await Promise.all([api('admin/overview'), api('admin/analytics?days=14')]);
+    const [ov, an, guests] = await Promise.all([api('admin/overview'), api('admin/analytics?days=14'), api(`admin/visitors?page=${visitorPage}`)]);
     $('actor').textContent = ov.username;
-    nodes = analyticsView(an);
+    nodes = [...visitorView(guests), ...analyticsView(an)];
   } else if (page === 'shop') {
     const [ov, sh] = await Promise.all([api('admin/overview'), api('admin/shop?' + new URLSearchParams({ page: shopPage }))]);
     $('actor').textContent = ov.username;

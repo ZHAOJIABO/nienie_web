@@ -340,6 +340,12 @@ test('analytics tracks popular toys, play duration, guest migration and D1 reten
     // Monotonic update keeps max duration
     assert.equal((await guest.req('/api/activity', { method: 'POST', body: { toyId: 'peach', playId: play1, durationMs: 65000 } })).status, 200);
 
+    const before = (await admin.req('/api/admin/visitors')).json;
+    assert.equal(before.sessions, 1);
+    assert.equal(before.estimated, 1);
+    assert.ok(before.rows[0].ip);
+    assert.ok(before.rows[0].ua);
+    assert.equal((await guest.req('/api/admin/visitors')).status === 200, false);
     // Register migrates guest plays and activity to user
     assert.equal((await guest.req('/api/register', { method: 'POST', body: { username: 'd1user', password: 'password123' } })).status, 200);
 
@@ -354,6 +360,12 @@ test('analytics tracks popular toys, play duration, guest migration and D1 reten
     assert.equal((await admin.req('/api/login', { method: 'POST', body: { username: 'boss', password: 'password123' } })).status, 200);
     const res = await admin.req('/api/admin/analytics?days=14');
     assert.equal(res.status, 200);
+    const stats = (await admin.req('/api/admin/visitors')).json;
+    assert.equal(stats.estimated, 1);
+    assert.equal(stats.registered, 1);
+    assert.equal(stats.users, 2);
+    assert.equal(stats.ms, 65000);
+    assert.deepEqual(stats.rows[0].toys, [{toy:'peach',plays:1,ms:65000}]);
     const peach = res.json.popularToys.find(p => p.toyId === 'peach');
     assert.ok(peach);
     assert.equal(peach.recentPlays, 2);

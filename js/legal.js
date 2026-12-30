@@ -137,6 +137,7 @@ function renderTab(tab, cfg) {
         'Session cookie: a first-party HttpOnly session cookie (sq_session) used to keep guest or signed-in sessions working.',
         'Gameplay activity: toy selection counts, timestamps, and active play duration summaries to maintain your play history and improve the game.',
         'Local browser storage: language preference, onboarding hint state, and optional cached thumbnails stored on your device.',
+        'Guest analytics: administrators can see your latest guest IP address and browser User-Agent alongside play history to estimate unique players and measure registration. These two fields are cleared after 30 days without guest play on the next server start, guest play or visitor report. Guest play history may be linked to your account when you sign in or register.',
         'Server logs & rate limiting: standard HTTP request metadata (including IP address for short-lived abuse/rate limiting).',
       ]),
       section('Optional Google measurement', [
